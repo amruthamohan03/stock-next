@@ -1,6 +1,6 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { departmentMasterT, subjectMasterT } from "@/db/schema";
+import { attachmentT, departmentMasterT, fdpT, staffT, subjectMasterT } from "@/db/schema";
 import { getStaffOptions } from "@/lib/staff-queries";
 
 /**
@@ -39,4 +39,72 @@ export async function getFdpOptions() {
     })),
     departments: departments.map((d) => ({ value: String(d.id), label: d.name })),
   };
+}
+
+/** Every visible FDP record, newest first, with file count and certificate flag. */
+export function listFdps() {
+  return db
+    .select({
+      id: fdpT.id,
+      title: fdpT.title,
+      faculty_name: fdpT.faculty_name,
+      staff_name: staffT.staff_name,
+      organizer: fdpT.organizer,
+      mode: fdpT.mode,
+      start_date: fdpT.start_date,
+      end_date: fdpT.end_date,
+      academic_year: fdpT.academic_year,
+      topics: fdpT.topics,
+      subject_name: subjectMasterT.subject_name,
+      department_name: departmentMasterT.department_name,
+      file_count: sql<number>`count(${attachmentT.id})::int`,
+      // Surfaced on the card so a missing certificate is obvious at a glance.
+      has_certificate: sql<boolean>`coalesce(bool_or(${attachmentT.category} = 'CERTIFICATE'), false)`,
+    })
+    .from(fdpT)
+    .leftJoin(staffT, eq(fdpT.staff_id, staffT.id))
+    .leftJoin(subjectMasterT, eq(fdpT.subject_id, subjectMasterT.id))
+    .leftJoin(departmentMasterT, eq(fdpT.department_id, departmentMasterT.id))
+    .leftJoin(
+      attachmentT,
+      and(
+        eq(attachmentT.owner_type, "FDP"),
+        eq(attachmentT.owner_id, fdpT.id),
+        eq(attachmentT.display, "Y")
+      )
+    )
+    .where(eq(fdpT.display, "Y"))
+    .groupBy(fdpT.id, staffT.staff_name, subjectMasterT.subject_name, departmentMasterT.department_name)
+    .orderBy(desc(fdpT.start_date), desc(fdpT.id));
+}
+
+/** One visible FDP record with its labels joined in, or undefined. */
+export async function getFdp(id: number) {
+  const [row] = await db
+    .select({
+      id: fdpT.id,
+      title: fdpT.title,
+      faculty_name: fdpT.faculty_name,
+      staff_name: staffT.staff_name,
+      staff_designation: staffT.designation,
+      organizer: fdpT.organizer,
+      collaborator: fdpT.collaborator,
+      mode: fdpT.mode,
+      venue: fdpT.venue,
+      start_date: fdpT.start_date,
+      end_date: fdpT.end_date,
+      academic_year: fdpT.academic_year,
+      topics: fdpT.topics,
+      remarks: fdpT.remarks,
+      subject_name: subjectMasterT.subject_name,
+      subject_code: subjectMasterT.subject_code,
+      department_name: departmentMasterT.department_name,
+    })
+    .from(fdpT)
+    .leftJoin(staffT, eq(fdpT.staff_id, staffT.id))
+    .leftJoin(subjectMasterT, eq(fdpT.subject_id, subjectMasterT.id))
+    .leftJoin(departmentMasterT, eq(fdpT.department_id, departmentMasterT.id))
+    .where(and(eq(fdpT.id, id), eq(fdpT.display, "Y")))
+    .limit(1);
+  return row;
 }

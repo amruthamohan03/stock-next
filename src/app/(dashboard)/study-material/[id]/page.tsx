@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
 import {
   ArrowLeft,
   Pencil,
@@ -10,16 +9,10 @@ import {
   User,
   Paperclip,
 } from "lucide-react";
-import { db } from "@/db";
-import {
-  attachmentT,
-  departmentMasterT,
-  staffT,
-  studyMaterialT,
-  subjectMasterT,
-} from "@/db/schema";
+import { getStudyMaterial } from "@/lib/study-material-queries";
+import { listAttachments } from "@/lib/attachment-queries";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import AttachmentPanel, { type AttachmentRow } from "@/components/attachment-panel";
+import AttachmentPanel from "@/components/attachment-panel";
 import { formatDate } from "@/lib/utils";
 import {
   MATERIAL_TYPE_GRAD,
@@ -38,67 +31,12 @@ export default async function StudyMaterialDetailPage({
   const materialId = Number(id);
   if (!Number.isInteger(materialId) || materialId <= 0) notFound();
 
-  const [rows, fileRows] = await Promise.all([
-    db
-      .select({
-        id: studyMaterialT.id,
-        title: studyMaterialT.title,
-        material_type: studyMaterialT.material_type,
-        semester: studyMaterialT.semester,
-        scheme: studyMaterialT.scheme,
-        academic_year: studyMaterialT.academic_year,
-        exam_session: studyMaterialT.exam_session,
-        module_no: studyMaterialT.module_no,
-        description: studyMaterialT.description,
-        created_at: studyMaterialT.created_at,
-        subject_name: subjectMasterT.subject_name,
-        subject_code: subjectMasterT.subject_code,
-        department_name: departmentMasterT.department_name,
-        uploader_name: staffT.staff_name,
-      })
-      .from(studyMaterialT)
-      .leftJoin(subjectMasterT, eq(studyMaterialT.subject_id, subjectMasterT.id))
-      .leftJoin(departmentMasterT, eq(studyMaterialT.department_id, departmentMasterT.id))
-      .leftJoin(staffT, eq(studyMaterialT.uploaded_by, staffT.id))
-      .where(and(eq(studyMaterialT.id, materialId), eq(studyMaterialT.display, "Y")))
-      .limit(1),
-    db
-      .select({
-        id: attachmentT.id,
-        category: attachmentT.category,
-        title: attachmentT.title,
-        file_name: attachmentT.file_name,
-        file_type: attachmentT.file_type,
-        file_size: attachmentT.file_size,
-        created_at: attachmentT.created_at,
-      })
-      .from(attachmentT)
-      .where(
-        and(
-          eq(attachmentT.owner_type, "MATERIAL"),
-          eq(attachmentT.owner_id, materialId),
-          eq(attachmentT.display, "Y")
-        )
-      )
-      .orderBy(asc(attachmentT.id)),
-  ]);
-
-  const m = rows[0];
+  const [m, files] = await Promise.all([getStudyMaterial(materialId), listAttachments("MATERIAL", materialId)]);
   if (!m) notFound();
 
   const type = toMaterialType(m.material_type);
   const detailKey = detailFieldFor(type);
   const detail = detailKey === "exam_session" ? m.exam_session : m.module_no;
-
-  const files: AttachmentRow[] = fileRows.map((f) => ({
-    id: f.id,
-    category: f.category ?? "OTHER",
-    title: f.title,
-    file_name: f.file_name,
-    file_type: f.file_type,
-    file_size: f.file_size,
-    created_at: f.created_at ? String(f.created_at) : null,
-  }));
 
   const stat = (icon: React.ReactNode, label: string, value: string) => (
     <div className="flex items-center gap-2.5 rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm">

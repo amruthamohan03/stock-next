@@ -16,7 +16,9 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
     "db:convert": "node scripts/mysql-to-pg.mjs",
-    "db:load": "tsx scripts/load-sql.ts"
+    "db:load": "tsx scripts/load-sql.ts",
+    "sheet:sync": "tsx scripts/sheet-sync.ts",
+    "sheet:watch": "tsx scripts/sheet-sync.ts --watch"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

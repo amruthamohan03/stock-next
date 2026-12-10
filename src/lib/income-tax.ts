@@ -170,6 +170,42 @@ export const REGIME_LABEL: Record<Regime, string> = {
 };
 export const toRegime = (v: unknown): Regime => (String(v).toUpperCase() === "OLD" ? "OLD" : "NEW");
 
+/**
+ * Statement workflow. A DRAFT can be edited and deleted; SUBMITTED is final —
+ * no edits or deletes until someone with the "approve" right reopens it.
+ */
+export const TAX_STATUSES = ["DRAFT", "SUBMITTED"] as const;
+export type TaxStatus = (typeof TAX_STATUSES)[number];
+export const TAX_STATUS_LABEL: Record<TaxStatus, string> = {
+  DRAFT: "Draft",
+  SUBMITTED: "Submitted",
+};
+export const toTaxStatus = (v: unknown): TaxStatus =>
+  String(v).toUpperCase() === "SUBMITTED" ? "SUBMITTED" : "DRAFT";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "23 Nov 2026" for a stored "YYYY-MM-DD" submitted date; "" when there is none. */
+export function formatSubmitted(v: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v ?? "");
+  return m ? `${m[3]} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+}
+
+/** Today as "YYYY-MM-DD" in India time — the default (and latest) submitted date. */
+export const todayIso = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+/** Why a submitted date is unusable, or null when it is fine. */
+export function submittedDateError(v: unknown): string | null {
+  const s = String(v ?? "");
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  // Round-trip so "2026-02-30" is caught rather than rolled into March.
+  if (!d || d.toISOString().slice(0, 10) !== s) return "Choose a valid submitted date.";
+  if (s > todayIso()) return "The submitted date can't be in the future.";
+  return null;
+}
+
 export const TAX_CATEGORIES = ["GENERAL", "SENIOR", "SUPER_SENIOR"] as const;
 export type TaxCategory = (typeof TAX_CATEGORIES)[number];
 export const TAX_CATEGORY_LABEL: Record<TaxCategory, string> = {

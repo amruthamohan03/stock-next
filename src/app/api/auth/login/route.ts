@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authenticate } from "@/lib/auth-user";
 import { createSessionToken, SESSION_MAX_AGE, REMEMBER_MAX_AGE } from "@/lib/session";
+import { relayInfoFor } from "@/lib/relay-token";
 
 /**
  * Token login for non-browser clients (the mobile app).
@@ -52,5 +53,6 @@ export async function POST(req: NextRequest) {
     token: await createSessionToken(user, rememberMe),
     expiresAt: new Date(Date.now() + maxAge * 1000).toISOString(),
     user,
+    relay: await relayInfoFor(user),
   });
 }

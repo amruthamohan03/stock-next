@@ -12,23 +12,43 @@ import {
 } from "react-native";
 
 /**
- * The phone's copy of the web app's dark tokens (`globals.css`), so the two
- * read as one system. Same names, same values.
+ * Colour tokens: a deep teal-navy base with a cyan accent. Every screen styles
+ * from these names, so the theme lives in one place.
  */
 export const t = {
-  surface: "#0a0e17",
-  card: "#111725",
-  elevated: "#1a2234",
-  line: "#232d40",
-  fg: "#e6e9ef",
-  muted: "#99a3b5",
-  faint: "#616d82",
-  accent: "#818cf8",
-  accentSoft: "rgba(129, 140, 248, 0.15)",
+  surface: "#04121a",
+  card: "#0a1e29",
+  elevated: "#112b38",
+  line: "#1b3b4b",
+  fg: "#e7f7fb",
+  muted: "#93b3bf",
+  faint: "#5e7e8b",
+  accent: "#22d3ee",
+  /** Filled surfaces under white text (buttons, active tab pill). */
+  accentDeep: "#0891b2",
+  accentSoft: "rgba(34, 211, 238, 0.14)",
   danger: "#f43f5e",
   success: "#22c55e",
   warning: "#f59e0b",
 };
+
+/**
+ * Gradient pairs for dashboard cards and headers — the web app's grad-*
+ * helpers, plus the cyan hero. Start → end at 135°.
+ */
+export const GRAD = {
+  cyan: ["#06b6d4", "#0e7490"],
+  ocean: ["#06b6d4", "#2563eb"],
+  blue: ["#3b82f6", "#4f46e5"],
+  green: ["#10b981", "#0d9488"],
+  violet: ["#8b5cf6", "#c026d3"],
+  amber: ["#f59e0b", "#ea580c"],
+  rose: ["#f43f5e", "#db2777"],
+  teal: ["#14b8a6", "#0f766e"],
+  slate: ["#475569", "#1e293b"],
+} as const satisfies Record<string, readonly [string, string]>;
+
+export type GradName = keyof typeof GRAD;
 
 export function Screen({ children }: { children: ReactNode }) {
   return <View style={s.screen}>{children}</View>;
@@ -222,7 +242,83 @@ export function SegmentField({
   );
 }
 
+/** "2026-10-27" → "27 Oct 2026" without pulling in a date library. */
+export function formatDate(value: string) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+/** A small outlined tag, tinted by its colour. */
+export function Pill({ text, color }: { text: string; color: string }) {
+  return (
+    <Text
+      style={{
+        color,
+        borderColor: `${color}55`,
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        fontSize: 11,
+        fontWeight: "600",
+      }}
+    >
+      {text}
+    </Text>
+  );
+}
+
+/** Title, a muted subtitle and text actions on the right — the top of every list screen. */
+export function ScreenHeader({
+  title,
+  subtitle,
+  actions,
+}: {
+  title: string;
+  subtitle?: string;
+  actions: { label: string; onPress: () => void; badge?: number }[];
+}) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.fg, fontSize: 20, fontWeight: "800" }}>{title}</Text>
+        {subtitle ? <Text style={{ color: t.muted, fontSize: 12 }}>{subtitle}</Text> : null}
+      </View>
+      {actions.map((a) => (
+        <Pressable key={a.label} onPress={a.onPress} hitSlop={10} style={{ marginLeft: 16 }}>
+          <Text style={{ color: a.badge ? t.warning : t.muted, fontWeight: "600" }}>
+            {a.label}
+            {a.badge ? ` (${a.badge})` : ""}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** The round "+ New entry" button floating over a list. */
+export function Fab({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [s.fab, { opacity: pressed ? 0.85 : 1 }]}
+    >
+      <Text style={{ color: "#fff", fontWeight: "700" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export const s = StyleSheet.create({
+  fab: {
+    position: "absolute",
+    right: 20,
+    bottom: 28,
+    backgroundColor: t.accentDeep,
+    borderRadius: 28,
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+  },
   screen: { flex: 1, backgroundColor: t.surface, padding: 16 },
   card: {
     backgroundColor: t.card,
@@ -247,7 +343,7 @@ export const s = StyleSheet.create({
   inputMultiline: { minHeight: 76, textAlignVertical: "top" },
   pickerTrigger: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   btn: { borderRadius: 10, paddingVertical: 13, alignItems: "center", marginTop: 4 },
-  btnPrimary: { backgroundColor: "#4f46e5" },
+  btnPrimary: { backgroundColor: t.accentDeep },
   btnSoft: { backgroundColor: t.elevated, borderWidth: 1, borderColor: t.line },
   btnDanger: { backgroundColor: "#be123c" },
   btnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
@@ -266,5 +362,5 @@ export const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: t.line,
   },
-  segmentItemOn: { backgroundColor: "#4f46e5", borderColor: "#4f46e5" },
+  segmentItemOn: { backgroundColor: t.accentDeep, borderColor: t.accentDeep },
 });

@@ -1,22 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Pencil, CalendarDays, Users, ScrollText, CheckCircle2 } from "lucide-react";
 import { db } from "@/db";
-import {
-  attachmentT,
-  committeeMemberT,
-  committeeT,
-  designationMasterT,
-  eventT,
-  staffT,
-} from "@/db/schema";
+import { designationMasterT, staffT } from "@/db/schema";
+import { getCommittee } from "@/lib/committee-queries";
+import { listAttachments } from "@/lib/attachment-queries";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils";
 import { COMMITTEE_TYPE_LABEL } from "@/lib/committee";
 import { Paperclip } from "lucide-react";
-import AttachmentPanel, { type AttachmentRow } from "@/components/attachment-panel";
+import AttachmentPanel from "@/components/attachment-panel";
 import CommitteeMembers, { type Member } from "../committee-members";
 
 /** A committee: its appointment order, the people named in it, and its events. */
@@ -29,62 +24,22 @@ export default async function CommitteeDetailPage({
   const committeeId = Number(id);
   if (!Number.isInteger(committeeId) || committeeId <= 0) notFound();
 
-  const [rows, memberRows, staffRows, events, fileRows, designationRows] = await Promise.all([
-    db
-      .select()
-      .from(committeeT)
-      .where(and(eq(committeeT.id, committeeId), eq(committeeT.display, "Y")))
-      .limit(1),
-    db
-      .select()
-      .from(committeeMemberT)
-      .where(
-        and(eq(committeeMemberT.committee_id, committeeId), eq(committeeMemberT.display, "Y"))
-      )
-      .orderBy(asc(committeeMemberT.sort_order), asc(committeeMemberT.id)),
-    db
-      .select({ id: staffT.id, staff_name: staffT.staff_name, designation: staffT.designation })
-      .from(staffT)
-      .where(eq(staffT.display, "Y"))
-      .orderBy(asc(staffT.staff_name)),
-    db
-      .select({
-        id: eventT.id,
-        name: eventT.name,
-        subtitle: eventT.subtitle,
-        start_date: eventT.start_date,
-        status: eventT.status,
-      })
-      .from(eventT)
-      .where(and(eq(eventT.committee_id, committeeId), eq(eventT.display, "Y")))
-      .orderBy(asc(eventT.id)),
-    db
-      .select({
-        id: attachmentT.id,
-        category: attachmentT.category,
-        title: attachmentT.title,
-        file_name: attachmentT.file_name,
-        file_type: attachmentT.file_type,
-        file_size: attachmentT.file_size,
-        created_at: attachmentT.created_at,
-      })
-      .from(attachmentT)
-      .where(
-        and(
-          eq(attachmentT.owner_type, "COMMITTEE"),
-          eq(attachmentT.owner_id, committeeId),
-          eq(attachmentT.display, "Y")
-        )
-      )
-      .orderBy(asc(attachmentT.id)),
-    db
-      .select({ name: designationMasterT.designation_name })
-      .from(designationMasterT)
-      .where(eq(designationMasterT.display, "Y"))
-      .orderBy(asc(designationMasterT.designation_name)),
-  ]);
+  const [{ committee: c, members: memberRows, events }, staffRows, files, designationRows] =
+    await Promise.all([
+      getCommittee(committeeId),
+      db
+        .select({ id: staffT.id, staff_name: staffT.staff_name, designation: staffT.designation })
+        .from(staffT)
+        .where(eq(staffT.display, "Y"))
+        .orderBy(asc(staffT.staff_name)),
+      listAttachments("COMMITTEE", committeeId),
+      db
+        .select({ name: designationMasterT.designation_name })
+        .from(designationMasterT)
+        .where(eq(designationMasterT.display, "Y"))
+        .orderBy(asc(designationMasterT.designation_name)),
+    ]);
 
-  const c = rows[0];
   if (!c) notFound();
 
   const members: Member[] = memberRows.map((m) => ({
@@ -94,16 +49,6 @@ export default async function CommitteeDetailPage({
     designation: m.designation,
     member_role: m.member_role ?? "MEMBER",
     sort_order: m.sort_order ?? 0,
-  }));
-
-  const files: AttachmentRow[] = fileRows.map((f) => ({
-    id: f.id,
-    category: f.category ?? "OTHER",
-    title: f.title,
-    file_name: f.file_name,
-    file_type: f.file_type,
-    file_size: f.file_size,
-    created_at: f.created_at ? String(f.created_at) : null,
   }));
 
   const hasOrder = files.some((f) => f.category === "ORDER");

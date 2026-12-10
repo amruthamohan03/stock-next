@@ -29,6 +29,8 @@ export type SessionUser = {
 
 const TOKEN_KEY = "stock.token";
 const SERVER_KEY = "stock.server";
+const USER_KEY = "stock.user";
+const RELAY_KEY = "stock.relay";
 
 /** Where the dev/office server usually lives; the login screen can change it. */
 export const DEFAULT_SERVER = "http://192.168.0.138:3001";
@@ -145,30 +147,90 @@ export const apiPost = <T = unknown>(path: string, body?: unknown) =>
 
 /* ------------------------------------------------------------------ auth */
 
+/**
+ * How to reach the Google Sheet relay when this PC can't be reached. The
+ * server hands it out on login and on every launch on the office Wi-Fi.
+ */
+export type RelayInfo = { url: string; token: string; expiresAt: string };
+
+/** "server" = talking to the PC directly; "relay" = through the Google Sheet. */
+export type Mode = "server" | "relay";
+
+export type Boot =
+  | { user: SessionUser; mode: Mode }
+  | { user: null; message: string };
+
+let relay: RelayInfo | null = null;
+
+export function getRelay(): RelayInfo | null {
+  if (!relay) return null;
+  return new Date(relay.expiresAt).getTime() > Date.now() ? relay : null;
+}
+
+async function remember(user: SessionUser, nextRelay: RelayInfo | null | undefined) {
+  relay = nextRelay ?? null;
+  await Promise.all([
+    SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
+    relay
+      ? SecureStore.setItemAsync(RELAY_KEY, JSON.stringify(relay))
+      : SecureStore.deleteItemAsync(RELAY_KEY),
+  ]);
+}
+
 export async function login(username: string, password: string) {
-  const result = await apiRequest<{ token: string; user: SessionUser }>(
+  const result = await apiRequest<{ token: string; user: SessionUser; relay: RelayInfo | null }>(
     "/api/auth/login",
     { method: "POST", body: { username, password, rememberMe: true } }
   );
   if (result.success && result.data?.token) {
     await setToken(result.data.token);
+    await remember(result.data.user, result.data.relay);
   }
   return result;
 }
 
 export async function logout() {
-  await setToken(null);
+  relay = null;
+  await Promise.all([
+    setToken(null),
+    SecureStore.deleteItemAsync(USER_KEY),
+    SecureStore.deleteItemAsync(RELAY_KEY),
+  ]);
 }
 
-/** Validate a restored token on launch; null means "show the login screen". */
-export async function currentUser(): Promise<SessionUser | null> {
-  if (!token) return null;
-  const result = await apiGet<{ user: SessionUser }>("/api/auth/me");
-  if (!result.success) {
-    if (result.status === 401) await setToken(null);
-    return null;
+/**
+ * Decide how to start: straight in against the PC, in through the Google
+ * Sheet when the PC can't be reached, or back to the login screen.
+ */
+export async function boot(): Promise<Boot> {
+  if (!token) return { user: null, message: "" };
+
+  const result = await apiGet<{ user: SessionUser; relay: RelayInfo | null }>("/api/auth/me");
+  if (result.success && result.data?.user) {
+    await remember(result.data.user, result.data.relay);
+    return { user: result.data.user, mode: "server" };
   }
-  return result.data?.user ?? null;
+  if (result.status === 401) {
+    await logout();
+    return { user: null, message: result.message };
+  }
+
+  // The PC is off, asleep or on another network. Carry on through the Sheet
+  // if this phone has signed in before and its relay pass is still valid.
+  const [savedUser, savedRelay] = await Promise.all([
+    SecureStore.getItemAsync(USER_KEY),
+    SecureStore.getItemAsync(RELAY_KEY),
+  ]);
+  relay = savedRelay ? (JSON.parse(savedRelay) as RelayInfo) : null;
+  if (savedUser && getRelay()) {
+    return { user: JSON.parse(savedUser) as SessionUser, mode: "relay" };
+  }
+  return {
+    user: null,
+    message: relay
+      ? "Remote access has expired. Sign in once on the college Wi-Fi to renew it."
+      : result.message,
+  };
 }
 
 /* ----------------------------------------------------------------- stock */

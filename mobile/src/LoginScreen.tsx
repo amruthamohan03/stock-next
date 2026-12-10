@@ -10,12 +10,19 @@ import { Banner, Button, Card, Field, Screen, s, t } from "./ui";
  * Wi-Fi, so its IP changes, and "which machine am I talking to" is the first
  * thing to check when nothing loads.
  */
-export default function LoginScreen({ onSignedIn }: { onSignedIn: (u: SessionUser) => void }) {
+export default function LoginScreen({
+  onSignedIn,
+  notice = "",
+}: {
+  onSignedIn: (u: SessionUser) => void;
+  /** Why the app landed here on launch (server unreachable, session expired). */
+  notice?: string;
+}) {
   const [server, setServer] = useState(getServerUrl());
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(notice);
 
   const submit = async () => {
     if (!username.trim() || !password) {
@@ -78,7 +85,8 @@ export default function LoginScreen({ onSignedIn }: { onSignedIn: (u: SessionUse
           </Card>
 
           <Text style={[s.hint, { textAlign: "center", marginTop: 16 }]}>
-            Your login is the same one you use on the website.
+            Your login is the same one you use on the website. Sign in on the college Wi-Fi
+            once and the app keeps working elsewhere through the Google Sheet.
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
