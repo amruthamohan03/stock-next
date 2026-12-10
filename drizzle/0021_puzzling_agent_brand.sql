@@ -1,0 +1,1 @@
+ALTER TABLE "income_tax_statement_t" ALTER COLUMN "submitted_at" SET DATA TYPE date;

@@ -22,6 +22,7 @@ import {
   timestamp,
   char,
   index,
+  uniqueIndex,
   jsonb,
 } from "drizzle-orm/pg-core";
 
@@ -908,6 +909,12 @@ export const incomeTaxStatementT = pgTable(
     total_tax: numeric({ precision: 14, scale: 2 }).default("0"),
     tax_paid: numeric({ precision: 14, scale: 2 }).default("0"),
     balance_tax: numeric({ precision: 14, scale: 2 }).default("0"),
+    // DRAFT while it is being worked on; SUBMITTED freezes it (see
+    // TAX_STATUSES in src/lib/income-tax.ts). Reopening needs "approve".
+    status: varchar({ length: 20 }).notNull().default("DRAFT"),
+    // The date it was submitted on — chosen by the user, today by default.
+    submitted_at: date({ mode: "string" }),
+    submitted_by: integer(),
     created_by: integer(),
     updated_by: integer(),
     created_at: createdAt(),
@@ -1002,6 +1009,24 @@ export const stockBookT = pgTable("stock_book_t", {
   display: varchar({ length: 1 }).default("Y"),
   serial_tracking_enabled: varchar({ length: 1 }).default("N"),
 });
+
+/**
+ * One row per Google Sheet "Inbox" row the sync worker has applied
+ * (scripts/sheet-sync.ts). The unique uuid makes applying idempotent: if the
+ * worker crashes after writing to Postgres but before marking the Sheet row
+ * APPLIED, the next run finds the uuid here and only re-sends the result.
+ */
+export const sheetSyncLogT = pgTable(
+  "sheet_sync_log_t",
+  {
+    id: pk(),
+    row_uuid: varchar({ length: 64 }).notNull(),
+    user_id: integer().notNull(),
+    stock_transaction_id: integer().notNull(),
+    created_at: createdAt(),
+  },
+  (t) => [uniqueIndex("sheet_sync_log_uuid_idx").on(t.row_uuid)]
+);
 
 export const stockEntryBatchT = pgTable("stock_entry_batch_t", {
   id: pk(),

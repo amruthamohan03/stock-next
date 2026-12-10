@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
 import {
   ArrowLeft,
   Pencil,
@@ -10,16 +9,10 @@ import {
   Building2,
   Award,
 } from "lucide-react";
-import { db } from "@/db";
-import {
-  attachmentT,
-  departmentMasterT,
-  fdpT,
-  staffT,
-  subjectMasterT,
-} from "@/db/schema";
+import { getFdp } from "@/lib/fdp-queries";
+import { listAttachments } from "@/lib/attachment-queries";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import AttachmentPanel, { type AttachmentRow } from "@/components/attachment-panel";
+import AttachmentPanel from "@/components/attachment-panel";
 import { formatDate } from "@/lib/utils";
 import { FDP_MODE_GRAD, FDP_MODE_LABEL, durationLabel, toFdpMode, topicList } from "@/lib/fdp";
 
@@ -29,70 +22,12 @@ export default async function FdpDetailPage({ params }: { params: Promise<{ id: 
   const fdpId = Number(id);
   if (!Number.isInteger(fdpId) || fdpId <= 0) notFound();
 
-  const [rows, fileRows] = await Promise.all([
-    db
-      .select({
-        id: fdpT.id,
-        title: fdpT.title,
-        faculty_name: fdpT.faculty_name,
-        staff_name: staffT.staff_name,
-        staff_designation: staffT.designation,
-        organizer: fdpT.organizer,
-        collaborator: fdpT.collaborator,
-        mode: fdpT.mode,
-        venue: fdpT.venue,
-        start_date: fdpT.start_date,
-        end_date: fdpT.end_date,
-        academic_year: fdpT.academic_year,
-        topics: fdpT.topics,
-        remarks: fdpT.remarks,
-        subject_name: subjectMasterT.subject_name,
-        subject_code: subjectMasterT.subject_code,
-        department_name: departmentMasterT.department_name,
-      })
-      .from(fdpT)
-      .leftJoin(staffT, eq(fdpT.staff_id, staffT.id))
-      .leftJoin(subjectMasterT, eq(fdpT.subject_id, subjectMasterT.id))
-      .leftJoin(departmentMasterT, eq(fdpT.department_id, departmentMasterT.id))
-      .where(and(eq(fdpT.id, fdpId), eq(fdpT.display, "Y")))
-      .limit(1),
-    db
-      .select({
-        id: attachmentT.id,
-        category: attachmentT.category,
-        title: attachmentT.title,
-        file_name: attachmentT.file_name,
-        file_type: attachmentT.file_type,
-        file_size: attachmentT.file_size,
-        created_at: attachmentT.created_at,
-      })
-      .from(attachmentT)
-      .where(
-        and(
-          eq(attachmentT.owner_type, "FDP"),
-          eq(attachmentT.owner_id, fdpId),
-          eq(attachmentT.display, "Y")
-        )
-      )
-      .orderBy(asc(attachmentT.id)),
-  ]);
-
-  const r = rows[0];
+  const [r, files] = await Promise.all([getFdp(fdpId), listAttachments("FDP", fdpId)]);
   if (!r) notFound();
 
   const mode = toFdpMode(r.mode);
   const topics = topicList(r.topics);
   const faculty = r.faculty_name || r.staff_name;
-
-  const files: AttachmentRow[] = fileRows.map((f) => ({
-    id: f.id,
-    category: f.category ?? "OTHER",
-    title: f.title,
-    file_name: f.file_name,
-    file_type: f.file_type,
-    file_size: f.file_size,
-    created_at: f.created_at ? String(f.created_at) : null,
-  }));
   const hasCertificate = files.some((f) => f.category === "CERTIFICATE");
 
   const stat = (icon: React.ReactNode, label: string, value: string) => (

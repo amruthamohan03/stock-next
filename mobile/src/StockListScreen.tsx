@@ -2,29 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { fetchStock, type StockRow } from "./api";
-import { Banner, s, t } from "./ui";
+import { TxnCard } from "./screens/ReportScreens";
+import { Banner, Fab, ScreenHeader, s, t } from "./ui";
 
 const PAGE_SIZE = 20;
-
-const TYPE_TONE: Record<string, string> = {
-  RECEIPT: t.success,
-  ISSUE: t.warning,
-  ADJUSTMENT: t.accent,
-};
-
-/** "2026-10-27" → "27 Oct 2026" without pulling in a date library. */
-function formatDate(value: string) {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 /**
  * The stock ledger.
@@ -34,12 +21,21 @@ function formatDate(value: string) {
  * phone on a slow LAN can't afford.
  */
 export default function StockListScreen({
+  onBack,
   onAdd,
   onSignOut,
+  onSync,
+  waiting = 0,
   userName,
 }: {
+  /** Set when opened from the Stock dashboard rather than as a tab. */
+  onBack?: () => void;
   onAdd: () => void;
   onSignOut: () => void;
+  /** Only offered when the Google Sheet relay is set up. */
+  onSync?: () => void;
+  /** Entries still sitting in the phone's outbox. */
+  waiting?: number;
   userName: string;
 }) {
   const [search, setSearch] = useState("");
@@ -76,8 +72,10 @@ export default function StockListScreen({
 
   // Debounced search — one request per pause, not per keystroke.
   useEffect(() => {
-    setLoading(true);
-    const timer = setTimeout(() => load(search, 1), 350);
+    const timer = setTimeout(() => {
+      setLoading(true);
+      load(search, 1);
+    }, 350);
     return () => clearTimeout(timer);
   }, [search, load]);
 
@@ -89,17 +87,14 @@ export default function StockListScreen({
   return (
     <View style={[s.screen, { padding: 0 }]}>
       <View style={{ padding: 16, paddingBottom: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: t.fg, fontSize: 20, fontWeight: "800" }}>Stock Ledger</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }}>
-              {userName} · {total} {total === 1 ? "entry" : "entries"}
-            </Text>
-          </View>
-          <Pressable onPress={onSignOut} hitSlop={10}>
-            <Text style={{ color: t.muted, fontWeight: "600" }}>Sign out</Text>
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title="Stock Ledger"
+          subtitle={`${userName} · ${total} ${total === 1 ? "entry" : "entries"}`}
+          actions={[
+            ...(onSync ? [{ label: "Sync", onPress: onSync, badge: waiting }] : []),
+            onBack ? { label: "‹ Back", onPress: onBack } : { label: "Sign out", onPress: onSignOut },
+          ]}
+        />
 
         <TextInput
           value={search}
@@ -139,86 +134,11 @@ export default function StockListScreen({
           ListFooterComponent={
             hasMore ? <ActivityIndicator color={t.faint} style={{ marginVertical: 16 }} /> : undefined
           }
-          renderItem={({ item }) => <Row row={item} />}
+          renderItem={({ item }) => <TxnCard row={item} />}
         />
       )}
 
-      <Pressable
-        onPress={onAdd}
-        style={({ pressed }) => [
-          {
-            position: "absolute",
-            right: 20,
-            bottom: 28,
-            backgroundColor: "#4f46e5",
-            borderRadius: 28,
-            paddingHorizontal: 20,
-            paddingVertical: 15,
-            opacity: pressed ? 0.85 : 1,
-          },
-        ]}
-      >
-        <Text style={{ color: "#fff", fontWeight: "700" }}>+ New entry</Text>
-      </Pressable>
+      <Fab label="+ New entry" onPress={onAdd} />
     </View>
-  );
-}
-
-function Row({ row }: { row: StockRow }) {
-  const tone = TYPE_TONE[row.transaction_type] ?? t.muted;
-  const qty = row.receipt_qty || row.issue_qty || 0;
-  const sign = row.issue_qty ? "−" : "+";
-
-  return (
-    <View style={[s.card, { marginBottom: 10 }]}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-        <View style={{ flex: 1, paddingRight: 10 }}>
-          <Text style={{ color: t.fg, fontWeight: "700", fontSize: 15 }}>
-            {row.item_name ?? "—"}
-          </Text>
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>
-            {formatDate(row.transaction_date)}
-            {row.location ? ` · ${row.location}` : ""}
-          </Text>
-        </View>
-        <View style={{ alignItems: "flex-end" }}>
-          <Text style={{ color: tone, fontWeight: "800", fontSize: 16 }}>
-            {sign}
-            {qty}
-          </Text>
-          <Text style={{ color: t.faint, fontSize: 11 }}>bal {row.balance_qty ?? 0}</Text>
-        </View>
-      </View>
-
-      <View style={{ flexDirection: "row", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-        <Pill text={row.transaction_type} color={tone} />
-        {row.item_status ? <Pill text={row.item_status.replace(/_/g, " ")} color={t.muted} /> : null}
-        {row.to_name ? <Pill text={`→ ${row.to_name}`} color={t.muted} /> : null}
-        {row.from_name ? <Pill text={`← ${row.from_name}`} color={t.muted} /> : null}
-      </View>
-
-      {row.remarks ? (
-        <Text style={{ color: t.faint, fontSize: 12, marginTop: 8 }}>{row.remarks}</Text>
-      ) : null}
-    </View>
-  );
-}
-
-function Pill({ text, color }: { text: string; color: string }) {
-  return (
-    <Text
-      style={{
-        color,
-        borderColor: `${color}55`,
-        borderWidth: 1,
-        borderRadius: 999,
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        fontSize: 11,
-        fontWeight: "600",
-      }}
-    >
-      {text}
-    </Text>
   );
 }

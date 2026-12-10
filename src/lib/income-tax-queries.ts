@@ -3,10 +3,12 @@ import { db } from "@/db";
 import { incomeTaxStatementT, incomeTaxYearT } from "@/db/schema";
 import {
   FINANCIAL_YEARS,
+  formatSubmitted,
   lockedByDefault,
   normalizeTaxData,
   toRegime,
   toTaxCategory,
+  toTaxStatus,
 } from "@/lib/income-tax";
 import { ownedBy } from "@/lib/rbac";
 import type { SessionUser } from "@/lib/session";
@@ -46,6 +48,9 @@ export async function getStatement(id: number, user: SessionUser) {
     category: toTaxCategory(r.category),
     regime: toRegime(r.regime),
     data: normalizeTaxData(r.data),
+    status: toTaxStatus(r.status),
+    /** "23 Nov 2026", or "" for a draft. */
+    submitted_at: formatSubmitted(r.submitted_at),
   };
 }
 

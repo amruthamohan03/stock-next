@@ -31,6 +31,10 @@ npm run db:seed      # minimal idempotent seed (admin user + menu + masters)
 # Real-data migration from the original MariaDB dump
 npm run db:convert -- ./stock_db.sql   # MySQL dump → pg_seed.sql
 npm run db:load                        # load pg_seed.sql via postgres.js (no psql needed)
+
+# Google Sheet sync for the mobile app (sheet-relay/README.md; needs SHEET_RELAY_* in .env)
+npm run sheet:sync     # one pass: apply Inbox rows to Postgres, publish lists/stock levels
+npm run sheet:watch    # the same, every SHEET_SYNC_INTERVAL seconds
 ```
 
 **Schema changes go through migrations.** `drizzle/` holds the migration history

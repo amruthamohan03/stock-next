@@ -30,12 +30,14 @@ export type StockRow = {
  * takes a search term and a window. The match count rides along as a window
  * function rather than a second round trip — which means an `offset` past the
  * end reports a total of 0, since there is no row left to carry it.
+ * `stockBookId` narrows it to one item at one location (the mobile item ledger).
  */
 export async function getStockRows({
   search = "",
   limit = 500,
   offset = 0,
-}: { search?: string; limit?: number; offset?: number } = {}): Promise<{
+  stockBookId,
+}: { search?: string; limit?: number; offset?: number; stockBookId?: number } = {}): Promise<{
   rows: StockRow[];
   total: number;
 }> {
@@ -44,6 +46,7 @@ export async function getStockRows({
 
   const term = search.trim();
   const where: SQL[] = [eq(stockTransactionT.display, "Y")];
+  if (stockBookId) where.push(eq(stockTransactionT.stock_book_id, stockBookId));
   if (term) {
     const like = `%${term}%`;
     where.push(

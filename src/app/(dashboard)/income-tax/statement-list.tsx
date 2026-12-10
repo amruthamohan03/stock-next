@@ -10,7 +10,8 @@ import { TableAction, TableActions } from "@/components/ui/table-action";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { apiDelete } from "@/lib/api-client";
-import { REGIME_LABEL, inr, toRegime } from "@/lib/income-tax";
+import { REGIME_LABEL, TAX_STATUS_LABEL, inr, toRegime, type TaxStatus } from "@/lib/income-tax";
+import { TaxStatusBadge } from "./status-actions";
 
 export type StatementRow = {
   id: number;
@@ -23,6 +24,9 @@ export type StatementRow = {
   taxable_income: number;
   total_tax: number;
   balance_tax: number;
+  status: TaxStatus;
+  /** Pre-formatted on the server; empty for a draft. */
+  submitted_at: string;
 };
 
 const REGIME_TINT = {
@@ -81,8 +85,11 @@ function StatementCard({ row, locked }: { row: StatementRow; locked: boolean }) 
             {inr(Math.abs(row.balance_tax))}
           </span>
         </div>
-        <div className="flex items-center justify-between pt-1">
-          <RegimeBadge regime={row.regime} />
+        <div className="flex items-end justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-start gap-1.5">
+            <RegimeBadge regime={row.regime} />
+            <TaxStatusBadge status={row.status} submittedAt={row.submitted_at} />
+          </div>
           <ArrowRight className="h-4 w-4 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
         </div>
       </div>
@@ -149,6 +156,12 @@ export default function StatementList({
         value: (r) => REGIME_LABEL[toRegime(r.regime)],
         render: (r) => <RegimeBadge regime={r.regime} />,
       },
+      {
+        key: "status",
+        label: "Status",
+        value: (r) => `${TAX_STATUS_LABEL[r.status]} ${r.submitted_at}`,
+        render: (r) => <TaxStatusBadge status={r.status} submittedAt={r.submitted_at} />,
+      },
       amount("gross_income", "Gross income"),
       amount("taxable_income", "Taxable"),
       amount("total_tax", "Tax"),
@@ -171,10 +184,14 @@ export default function StatementList({
         render: (r) => (
           <TableActions>
             <TableAction tone="view" icon={Eye} href={`/income-tax/${r.id}`} title="Open" />
-            {locked.includes(r.financial_year) ? (
+            {locked.includes(r.financial_year) || r.status === "SUBMITTED" ? (
               <span
                 className="inline-flex h-8 w-8 items-center justify-center text-faint"
-                title={`FY ${r.financial_year} is locked`}
+                title={
+                  locked.includes(r.financial_year)
+                    ? `FY ${r.financial_year} is locked`
+                    : "Submitted — reopen it as a draft to edit"
+                }
               >
                 <Lock className="h-4 w-4" />
               </span>
@@ -202,7 +219,7 @@ export default function StatementList({
       subtitle="Statements for TDS from salary"
       rows={rows}
       searchText={(r) =>
-        [r.employee_name, r.designation, r.pan, r.financial_year, REGIME_LABEL[toRegime(r.regime)]]
+        [r.employee_name, r.designation, r.pan, r.financial_year, REGIME_LABEL[toRegime(r.regime)], TAX_STATUS_LABEL[r.status]]
           .filter(Boolean)
           .join(" ")
       }
@@ -210,11 +227,12 @@ export default function StatementList({
       actions={actions}
       facets={[
         { label: "Year", value: (r) => r.financial_year },
+        { label: "Status", value: (r) => TAX_STATUS_LABEL[r.status], sort: "asc" },
         { label: "Regime", value: (r) => REGIME_LABEL[toRegime(r.regime)], sort: "asc" },
       ]}
       emptyState="No statements yet — add the first one."
       table={
-        <DataTable title="Anticipatory Income Tax" columns={columns} rows={rows} minWidth="64rem" />
+        <DataTable title="Anticipatory Income Tax" columns={columns} rows={rows} minWidth="72rem" />
       }
     />
   );

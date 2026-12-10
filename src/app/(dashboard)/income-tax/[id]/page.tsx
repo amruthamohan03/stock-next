@@ -13,6 +13,9 @@ import { compareRegimes } from "@/lib/income-tax";
 import { getAppSettings } from "@/lib/app-settings-queries";
 import RegimeCompare from "../regime-compare";
 import StatementViewer from "../statement-viewer";
+import StatusActions from "../status-actions";
+import { hasPermission } from "@/lib/rbac";
+import { INCOME_TAX_MENU } from "@/lib/income-tax-api";
 
 /** "24-02-2026 at 10:34:22", India time — the stamp printed on the sheet. */
 function printedAt(now = new Date()) {
@@ -44,7 +47,7 @@ export default async function IncomeTaxStatementPage({
   const session = await getSession();
   if (!session) redirect(`/login?next=/income-tax/${id}`);
 
-  const [s, fileRows, openYears, settings] = await Promise.all([
+  const [s, fileRows, openYears, settings, canReopen] = await Promise.all([
     getStatement(statementId, session),
     db
       .select({
@@ -67,6 +70,7 @@ export default async function IncomeTaxStatementPage({
       .orderBy(asc(attachmentT.id)),
     getOpenYears(),
     getAppSettings(),
+    hasPermission(session.roleId, INCOME_TAX_MENU, "approve"),
   ]);
   if (!s) notFound();
   const locked = !openYears.includes(s.financial_year);
@@ -100,15 +104,26 @@ export default async function IncomeTaxStatementPage({
         printedAt={printedAt()}
         credit={`Anticipatory Income Tax : ${settings.project_name}`}
         actions={
-          locked ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-500 ring-1 ring-inset ring-amber-500/25">
-              <Lock className="h-3.5 w-3.5" /> FY locked
-            </span>
-          ) : (
-            <Link href={`/income-tax/${s.id}/edit`} className={buttonClasses({ size: "sm" })}>
-              <Pencil className="h-4 w-4" /> Edit
-            </Link>
-          )
+          <>
+            <StatusActions
+              id={s.id}
+              status={s.status}
+              submittedAt={s.submitted_at}
+              canReopen={canReopen}
+              yearLocked={locked}
+            />
+            {locked ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-500 ring-1 ring-inset ring-amber-500/25">
+                <Lock className="h-3.5 w-3.5" /> FY locked
+              </span>
+            ) : (
+              s.status === "DRAFT" && (
+                <Link href={`/income-tax/${s.id}/edit`} className={buttonClasses({ size: "sm", variant: "outline" })}>
+                  <Pencil className="h-4 w-4" /> Edit
+                </Link>
+              )
+            )}
+          </>
         }
       />
 

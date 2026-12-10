@@ -3,9 +3,11 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import {
   createStockEntry,
   fetchStockOptions,
+  type Mode,
   type StockOptions,
   type NewStockEntry,
 } from "./api";
+import { flushOutbox, loadSnapshot, newUuid, optionsFromSnapshot, queueEntry } from "./relay";
 import { Banner, Button, Card, Field, PickerField, SegmentField, Screen, s, t } from "./ui";
 
 const TYPES = [
@@ -28,11 +30,17 @@ const today = () => new Date().toISOString().slice(0, 10);
  * The same `POST /api/stock` the web form posts to, so the server does all the
  * validating and the ledger recompute — this screen only has to collect the
  * fields and show whatever the server says back.
+ *
+ * In relay mode (office PC out of reach) the lists come from the Google Sheet
+ * and the entry is queued there instead; the PC applies it on its next sync
+ * with the same validation, and the Sync screen reports the outcome.
  */
 export default function StockEntryScreen({
+  mode,
   onDone,
   onCancel,
 }: {
+  mode: Mode;
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
@@ -56,6 +64,12 @@ export default function StockEntryScreen({
 
   useEffect(() => {
     (async () => {
+      if (mode === "relay") {
+        const { snapshot, message } = await loadSnapshot();
+        if (!snapshot) return setLoadError(message || "The item lists haven't been synced to the Sheet yet.");
+        setOptions(optionsFromSnapshot(snapshot));
+        return;
+      }
       const result = await fetchStockOptions();
       if (!result.success || !result.data) {
         setLoadError(result.message);
@@ -63,7 +77,7 @@ export default function StockEntryScreen({
       }
       setOptions(result.data);
     })();
-  }, []);
+  }, [mode]);
 
   // Choosing a group narrows the item list, exactly as the web form does.
   const itemChoices = useMemo(() => {
@@ -97,6 +111,10 @@ export default function StockEntryScreen({
     if (type === "ISSUE" && issuedTo) entry.issued_to_location_id = issuedTo;
 
     setSaving(true);
+    if (mode === "relay") {
+      onDone(await sendViaSheet(entry));
+      return;
+    }
     const result = await createStockEntry(entry);
     setSaving(false);
 
@@ -105,6 +123,37 @@ export default function StockEntryScreen({
       return;
     }
     onDone(result.message || "Stock entry saved.");
+  };
+
+  /** Queue on the phone, then try to hand it to the Sheet straight away. */
+  const sendViaSheet = async (entry: NewStockEntry) => {
+    const nameOf = (list: { id: number; name: string }[] | undefined, id: unknown) =>
+      list?.find((o) => String(o.id) === String(id))?.name ?? "";
+    await queueEntry({
+      uuid: newUuid(),
+      item: options?.stockBooks.find((b) => b.key === entry.stock_book_id)?.name ?? "",
+      kept_at: nameOf(options?.locations, entry.new_location_id),
+      department: nameOf(options?.departments, entry.department_id),
+      type: entry.transaction_type,
+      date: entry.transaction_date,
+      qty: String(entry.qty),
+      issued_to: nameOf(options?.locations, entry.issued_to_location_id),
+      register: nameOf(options?.registers, entry.stock_book_master_id),
+      page_no: entry.stock_book_page_no ?? "",
+      item_status: entry.item_status ?? "",
+      remarks: entry.remarks ?? "",
+      ids: {
+        stock_book_id: entry.stock_book_id,
+        new_location_id: entry.new_location_id ? String(entry.new_location_id) : undefined,
+        department_id: String(entry.department_id),
+        issued_to_location_id: entry.issued_to_location_id ? String(entry.issued_to_location_id) : undefined,
+        stock_book_master_id: entry.stock_book_master_id ? String(entry.stock_book_master_id) : undefined,
+      },
+    });
+    const sent = await flushOutbox();
+    return sent.success
+      ? "Sent to the Google Sheet. It is saved to the ledger when the office PC next syncs."
+      : "Saved on this phone. It will be sent when you are back online.";
   };
 
   if (loadError) {
@@ -242,7 +291,9 @@ export default function StockEntryScreen({
           <Button title="Save entry" onPress={save} loading={saving} />
           <Button title="Cancel" variant="soft" onPress={onCancel} />
           <Text style={[s.hint, { textAlign: "center", marginTop: 12 }]}>
-            Saved entries appear in the ledger on the website straight away.
+            {mode === "relay"
+              ? "Working through the Google Sheet: the entry is checked and saved when the office PC syncs."
+              : "Saved entries appear in the ledger on the website straight away."}
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

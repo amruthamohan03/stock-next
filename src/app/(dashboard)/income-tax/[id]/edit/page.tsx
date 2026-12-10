@@ -15,6 +15,14 @@ export default async function EditIncomeTaxPage({ params }: { params: Promise<{ 
     getOpenYears(),
   ]);
   if (!statement) notFound();
+  if (statement.status === "SUBMITTED")
+    return (
+      <LockedNotice
+        title="This statement is submitted"
+        message={`Submitted on ${statement.submitted_at || "an earlier date"}, so it is read-only. Someone who can approve income tax can reopen it as a draft from the statement page.`}
+        backHref={`/income-tax/${statement.id}`}
+      />
+    );
   if (!years.includes(statement.financial_year))
     return (
       <LockedNotice

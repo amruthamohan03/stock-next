@@ -3,8 +3,8 @@
     "name": "GPCN Stock",
     "slug": "gpcn-stock",
     "scheme": "gpcnstock",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "version": "1.3.0",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
@@ -19,20 +19,29 @@
     },
     "android": {
       "package": "in.gpcn.stock",
-      "usesCleartextTraffic": true,
       "adaptiveIcon": {
-        "backgroundColor": "#0a0e17",
+        "backgroundColor": "#04121a",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-sharing"
     ]
   }
 }

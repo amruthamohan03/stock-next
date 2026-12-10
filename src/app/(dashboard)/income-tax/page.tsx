@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { incomeTaxStatementT } from "@/db/schema";
 import { buttonClasses } from "@/components/ui/button";
 import { StatCards } from "@/components/stat-cards";
-import { inr } from "@/lib/income-tax";
+import { formatSubmitted, inr, toTaxStatus } from "@/lib/income-tax";
 import { getYearStatus } from "@/lib/income-tax-queries";
 import { INCOME_TAX_MENU } from "@/lib/income-tax-api";
 import { getSession } from "@/lib/session";
@@ -33,6 +33,8 @@ export default async function IncomeTaxPage() {
       taxable_income: incomeTaxStatementT.taxable_income,
       total_tax: incomeTaxStatementT.total_tax,
       balance_tax: incomeTaxStatementT.balance_tax,
+      status: incomeTaxStatementT.status,
+      submitted_at: incomeTaxStatementT.submitted_at,
     })
     .from(incomeTaxStatementT)
     .where(and(eq(incomeTaxStatementT.display, "Y"), ownedBy(session, incomeTaxStatementT)))
@@ -50,13 +52,17 @@ export default async function IncomeTaxPage() {
     taxable_income: Number(r.taxable_income ?? 0),
     total_tax: Number(r.total_tax ?? 0),
     balance_tax: Number(r.balance_tax ?? 0),
+    status: toTaxStatus(r.status),
+    submitted_at: formatSubmitted(r.submitted_at),
   }));
 
   let tax = 0;
   let balance = 0;
+  let submitted = 0;
   for (const r of rows) {
     tax += r.total_tax;
     balance += Math.max(0, r.balance_tax);
+    if (r.status === "SUBMITTED") submitted++;
   }
 
   return (
@@ -67,8 +73,8 @@ export default async function IncomeTaxPage() {
           { label: "Total tax", value: inr(tax), tone: "primary" },
           { label: "Balance to deduct", value: inr(balance), tone: "warning" },
           {
-            label: "Old regime",
-            value: rows.filter((r) => r.regime === "OLD").length,
+            label: "Submitted",
+            value: `${submitted} of ${rows.length}`,
             tone: "success",
           },
         ]}

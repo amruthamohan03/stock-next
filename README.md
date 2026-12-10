@@ -8,13 +8,69 @@ for what's ported vs. pending and how the two apps map to each other.
 
 ## Stack
 
-| Concern      | Choice                                    |
-| ------------ | ----------------------------------------- |
-| Framework    | Next.js 15 (App Router, React 19, TS)     |
-| Database     | PostgreSQL                                |
-| ORM          | Drizzle ORM + drizzle-kit                 |
-| Auth         | bcrypt password check + JWT session cookie (jose) |
-| Styling      | Tailwind CSS v4 + lightweight shadcn-style UI |
+Versions are the minimums in each `package.json`.
+
+### Web app (this folder)
+
+| Layer            | Technology |
+| ---------------- | ---------- |
+| Framework        | **Next.js 15.5** (App Router, Webpack) |
+| UI library       | **React 19** |
+| Language         | **TypeScript 5.7** |
+| Styling          | **Tailwind CSS 4** with semantic colour tokens (dark by default, light toggle); Plus Jakarta Sans |
+| Icons            | lucide-react |
+| Database         | **PostgreSQL** |
+| Database access  | **Drizzle ORM 0.36** on the postgres.js driver |
+| Migrations       | drizzle-kit 0.28 (`drizzle/`) |
+| Auth             | JWT sessions signed with `jose`: a cookie on the website, a bearer token from the phone |
+| Passwords        | bcryptjs (accepts the old PHP app's `$2y$` hashes) |
+| Email            | nodemailer |
+| Scripts          | tsx (seed, MySQL data load, Google Sheet sync) |
+| Process manager  | PM2 (`ecosystem.config.cjs`): the web server and the sheet-sync worker |
+
+### Mobile app ([`mobile/`](./mobile/README.md))
+
+| Layer            | Technology |
+| ---------------- | ---------- |
+| Framework        | **Expo SDK 58** |
+| Runtime          | **React Native 0.88**, **React 19.3** |
+| Language         | **TypeScript 6.0** |
+| Navigation       | No router library: tab and screen state in `App.tsx` and `src/nav.ts` |
+| Styling          | React Native styles, cyan theme (`src/ui.tsx`, `src/kit.tsx`) |
+| Gradients        | expo-linear-gradient |
+| Icons            | @expo/vector-icons (Ionicons) |
+| Charts           | Drawn with plain views (`src/charts.tsx`), no chart library |
+| Session storage  | expo-secure-store |
+| Offline outbox   | @react-native-async-storage/async-storage |
+| Files            | expo-file-system, expo-sharing, expo-intent-launcher (open in the phone's viewer) |
+| Build settings   | expo-build-properties (plain HTTP to the PC on the LAN) |
+| Linting          | ESLint 9 + eslint-config-expo |
+| Build            | Local Gradle release build; package `in.gpcn.stock` |
+| Android toolchain| NDK 27.1, build-tools 37.0.0, Android platform 37 |
+
+### Google Sheet sync ([`sheet-relay/`](./sheet-relay/README.md))
+
+| Layer   | Technology |
+| ------- | ---------- |
+| Relay   | Google Apps Script web app (`sheet-relay/Code.gs`) in front of a Google Sheet |
+| Auth    | HMAC-signed relay tokens for phones, a shared key for the worker |
+| Worker  | `npm run sheet:watch` (`scripts/sheet-sync.ts`): applies Sheet entries to Postgres and publishes stock levels back |
+
+### How they connect
+
+```
+Phone (Expo app)
+   ├─ on Wi-Fi or USB ─► Next.js API (/api/auth, /api/stock, /api/mobile/*)
+   │                     └─► PostgreSQL
+   └─ away from Wi-Fi ─► Google Apps Script relay ─► Google Sheet
+                                         ▲
+                    sheet-sync worker ───┘ (applies entries to Postgres,
+                                            publishes stock levels back)
+```
+
+The phone and the website run the same queries (for example
+`src/lib/stock-reports.ts` for the stock reports), so their figures always
+match.
 
 ## Prerequisites
 
@@ -96,6 +152,27 @@ scripts/
   load-sql.ts        # load a .sql file via postgres.js (no psql needed)
   seed.ts            # minimal idempotent seed
 ```
+
+## Starting automatically when the PC turns on
+
+The production build runs under PM2 (`ecosystem.config.cjs`): `stock-next` on
+port 3000 and the `sheet-sync` worker. A Windows scheduled task,
+**"GPCN Stock - start server"**, runs `pm2 resurrect` 30 seconds after the
+`ADMIN` account signs in, which restarts whatever `pm2 save` last recorded.
+
+After changing code, rebuild and restart:
+
+```bash
+npm run build
+pm2 restart all
+pm2 save          # only if you added or removed an app
+```
+
+Useful commands: `pm2 ls` (status), `pm2 logs stock-next` (logs),
+`pm2 stop all` (stop until the next sign-in). Don't run `npm run dev` here
+while PM2 is serving: both write to `.next`. Stop PM2 first
+(`pm2 stop all`), then start it again afterwards. To turn auto-start off,
+disable the task in Task Scheduler.
 
 ## Available scripts
 

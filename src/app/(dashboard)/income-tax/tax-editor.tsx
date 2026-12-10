@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Save } from "lucide-react";
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Save, Send } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { apiRequest } from "@/lib/api-client";
 import type { StaffOption } from "@/lib/staff-queries";
 import type { Statement } from "@/lib/income-tax-queries";
 import { applySlips } from "@/lib/salary-slip";
+import { SubmitDialog } from "./status-actions";
 import {
   CHAPTER6_FIELDS,
   DEFAULT_FY,
@@ -50,7 +51,7 @@ import PayRates from "./pay-rates";
 import SalaryGrid from "./salary-grid";
 import SlipUpload, { type UploadedSlip } from "./slip-upload";
 
-type Header = Omit<Statement, "id" | "data">;
+type Header = Omit<Statement, "id" | "data" | "status" | "submitted_at">;
 
 const STEPS = [
   { key: "employee", label: "Employee" },
@@ -100,7 +101,10 @@ export default function TaxEditor({
   const [step, setStep] = useState<Step>(editing ? "salary" : "employee");
   const [slipFiles, setSlipFiles] = useState<File[]>([]);
   const [slipNote, setSlipNote] = useState<string | null>(null);
+  // A draft save in progress; submitting shows its progress in the dialog.
   const [saving, setSaving] = useState(false);
+  // The submit dialog, which asks for the submitted date.
+  const [askDate, setAskDate] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const setH = (patch: Partial<Header>) => setHead((h) => ({ ...h, ...patch }));
@@ -166,26 +170,44 @@ export default function TaxEditor({
     else toast.warning(`None of the slips belong to FY ${fy}.`);
   };
 
-  const save = async () => {
+  /** Checks the header fields; shows what is wrong on the Employee step. */
+  const validate = () => {
     setError(null);
-    if (!head.employee_name.trim()) {
+    const problem = !head.employee_name.trim()
+      ? "Employee name is required."
+      : panBad
+        ? "PAN must look like ABCDE1234F."
+        : null;
+    if (problem) {
       setStep("employee");
-      return setError("Employee name is required.");
+      setError(problem);
     }
-    if (panBad) {
-      setStep("employee");
-      return setError("PAN must look like ABCDE1234F.");
-    }
-    setSaving(true);
+    return !problem;
+  };
+
+  /**
+   * Save as a draft, or — given the date chosen in the submit dialog — save
+   * and submit. Returns the error message, or null once saved.
+   */
+  const save = async (submittedOn?: string): Promise<string | null> => {
+    if (!submittedOn) setSaving(true);
     const result = await apiRequest<{ data?: { id: number } }>("/api/income-tax", {
       method: editing ? "PUT" : "POST",
-      body: { id: initial?.id, ...head, staff_id: head.staff_id || null, data },
+      body: {
+        id: initial?.id,
+        ...head,
+        staff_id: head.staff_id || null,
+        data,
+        submit: !!submittedOn,
+        submitted_on: submittedOn,
+      },
     });
     if (!result.success) {
       setSaving(false);
       setError(result.message);
-      toast.error(result.message);
-      return;
+      // The submit dialog shows its own error; a draft save needs the toast.
+      if (!submittedOn) toast.error(result.message);
+      return result.message;
     }
     const id = initial?.id ?? result.data?.data?.id;
 
@@ -200,17 +222,32 @@ export default function TaxEditor({
       if (!attached.success) toast.warning(`Statement saved, but the slips were not attached: ${attached.message}`);
     }
     setSaving(false);
+    setAskDate(false);
     toast.success(result.message || "Statement saved");
     router.push(id ? `/income-tax/${id}` : "/income-tax");
     router.refresh();
+    return null;
   };
 
   const stepIdx = STEPS.findIndex((s) => s.key === step);
   const go = (delta: number) => setStep(STEPS[Math.min(STEPS.length - 1, Math.max(0, stepIdx + delta))].key);
   const twoCol = "grid grid-cols-1 gap-4 sm:grid-cols-2";
 
+  // Shown in the header and again after the last step.
+  const saveButtons = (
+    <>
+      <Button variant="outline" size="sm" onClick={() => validate() && save()} loading={saving}>
+        <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
+      </Button>
+      <Button size="sm" onClick={() => validate() && setAskDate(true)} disabled={saving}>
+        <Send className="h-4 w-4" /> Submit
+      </Button>
+    </>
+  );
+
   return (
     <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <SubmitDialog open={askDate} onClose={() => setAskDate(false)} onSubmit={(date) => save(date)} />
       <Card className="min-w-0">
         <CardHeader className="flex-wrap gap-2">
           <CardTitle>
@@ -225,9 +262,7 @@ export default function TaxEditor({
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={save} loading={saving}>
-              <Save className="h-4 w-4" /> {saving ? "Saving…" : editing ? "Update" : "Save"}
-            </Button>
+            {saveButtons}
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -668,9 +703,7 @@ export default function TaxEditor({
                 Next <ChevronRight className="h-4 w-4" />
               </Button>
             ) : (
-              <Button size="sm" onClick={save} loading={saving}>
-                <Save className="h-4 w-4" /> Finish
-              </Button>
+              <div className="flex items-center gap-2">{saveButtons}</div>
             )}
           </div>
         </CardContent>

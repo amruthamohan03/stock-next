@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { ChartPie, ListTree } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { formatDate } from "@/lib/utils";
+import { getGroupSummary } from "@/lib/stock-reports";
 import FilterBar, { type FilterField } from "../_components/filter-bar";
 import { ReportTabs, ReportHeader, StatCard } from "../_components/report-ui";
 import {
@@ -223,73 +224,7 @@ async function SummaryReport({
   indentWhere: ReturnType<typeof sql.join>;
   orderBy: ReturnType<typeof sql>;
 }) {
-  const result = (await db.execute(sql`
-    SELECT
-      group_name,
-      COUNT(DISTINCT item_id) AS total_items,
-      COALESCE(SUM(indented), 0) AS total_indented,
-      COALESCE(SUM(received), 0) AS total_received,
-      COALESCE(SUM(issued), 0) AS total_issued,
-      COALESCE(SUM(transferred), 0) AS total_transferred,
-      COALESCE(SUM(written_off), 0) AS total_written_off,
-      (
-        COALESCE(SUM(received), 0) - COALESCE(SUM(issued), 0)
-        - COALESCE(SUM(transferred), 0) - COALESCE(SUM(written_off), 0)
-      ) AS total_balance
-    FROM (
-      -- Stock movements. Every quantity lands in exactly one bucket, so the
-      -- columns add up: received - issued - transferred - written off = balance.
-      SELECT
-        COALESCE(gm.group_name, 'Ungrouped') AS group_name,
-        sb.item_id AS item_id,
-        0 AS indented,
-        COALESCE(st.receipt_qty, 0) AS received,
-        CASE WHEN st.transaction_type <> 'TRANSFER' THEN COALESCE(st.issue_qty, 0) ELSE 0 END AS issued,
-        CASE WHEN st.transaction_type = 'TRANSFER' THEN COALESCE(st.issue_qty, 0) ELSE 0 END AS transferred,
-        CASE WHEN st.item_status = 'DELETED' THEN COALESCE(st.receipt_qty, 0) ELSE 0 END AS written_off
-      FROM stock_book_t sb
-      JOIN stock_transaction_t st ON st.stock_book_id = sb.id
-      LEFT JOIN indent_master_t idm ON idm.id = st.indent_id
-      LEFT JOIN item_master_t im ON im.id = sb.item_id
-      LEFT JOIN group_item_name_master_t gm ON gm.id = im.group_id
-      WHERE ${where}
-
-      UNION ALL
-
-      -- Indent lines still waiting to be received. Disjoint from the rows
-      -- above by the NOT EXISTS, so nothing is counted twice.
-      SELECT
-        COALESCE(gm.group_name, 'Ungrouped') AS group_name,
-        ii.item_id AS item_id,
-        COALESCE(ii.qty_intended, 0) AS indented,
-        0 AS received,
-        0 AS issued,
-        0 AS transferred,
-        0 AS written_off
-      FROM indent_item_t ii
-      JOIN indent_master_t idm ON idm.id = ii.indent_id
-      LEFT JOIN item_master_t im ON im.id = ii.item_id
-      LEFT JOIN group_item_name_master_t gm ON gm.id = im.group_id
-      WHERE ${indentWhere}
-        AND NOT EXISTS (
-          SELECT 1 FROM stock_transaction_t st2
-          WHERE st2.indent_item_id = ii.id AND st2.display = 'Y'
-        )
-    ) rows
-    GROUP BY group_name
-    ORDER BY ${orderBy}
-  `)) as unknown as Record<string, unknown>[];
-
-  const rows = result.map((r) => ({
-    group_name: (r.group_name as string) ?? "Ungrouped",
-    total_items: num(r.total_items),
-    total_indented: num(r.total_indented),
-    total_received: num(r.total_received),
-    total_issued: num(r.total_issued),
-    total_transferred: num(r.total_transferred),
-    total_written_off: num(r.total_written_off),
-    total_balance: num(r.total_balance),
-  }));
+  const rows = await getGroupSummary(where, indentWhere, orderBy);
 
   const t = rows.reduce(
     (a, r) => ({
