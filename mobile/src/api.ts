@@ -288,6 +288,35 @@ export type NewStockEntry = {
   issued_to_location_id?: number | string;
   item_status?: string;
   remarks?: string;
+  description?: string;
+  /** One per unit received; left out, the entry has no serials. */
+  serials?: { id?: number; serial_no: string; location_id?: string }[];
 };
 
 export const createStockEntry = (entry: NewStockEntry) => apiPost("/api/stock", entry);
+
+/**
+ * A stored entry as `GET /api/stock/:id` returns it — every field the web form
+ * edits, as strings. The phone edits some of them and sends the rest back as
+ * they were, because `PUT /api/stock` rewrites the whole entry.
+ */
+export type StoredStockEntry = Record<string, unknown> & {
+  id: number;
+  stock_book_id: string;
+  stock_book_master_id: string;
+  stock_book_page_no: string;
+  issued_to_location_id: string;
+  department_id: string;
+  transaction_type: string;
+  transaction_date: string;
+  qty: string;
+  item_status: string;
+  description: string;
+  remarks: string;
+  serials: { id?: number; serial_no: string; location_id: string }[];
+};
+
+export const fetchStockEntry = (id: number) => apiGet<{ entry: StoredStockEntry }>(`/api/stock/${id}`);
+
+export const updateStockEntry = (entry: Record<string, unknown>) =>
+  apiRequest("/api/stock", { method: "PUT", body: entry });

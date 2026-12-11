@@ -14,6 +14,8 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDate } from "@/lib/utils";
 import { Package, Hash, ArrowRightLeft } from "lucide-react";
+import { listSerials } from "@/lib/stock-serials";
+import UnitTable from "./unit-table";
 
 const typeColor: Record<string, string> = {
   RECEIPT: "bg-emerald-500/15 text-emerald-500 ring-emerald-500/25",
@@ -35,6 +37,7 @@ export default async function StockTransactionPage({
   const toLoc = aliasedTable(issuedToMasterT, "to_loc");
   const fromLoc = aliasedTable(issuedToMasterT, "from_loc");
 
+  const unitsQuery = listSerials({ transactionId: txnId, limit: 1000 });
   const [txn] = await db
     .select({
       id: stockTransactionT.id,
@@ -86,6 +89,7 @@ export default async function StockTransactionPage({
     .limit(1);
 
   if (!txn) notFound();
+  const { rows: units } = await unitsQuery;
 
   const field = (label: string, value: React.ReactNode) => (
     <div className="min-w-0">
@@ -215,6 +219,7 @@ export default async function StockTransactionPage({
           )}
         </CardContent>
       </Card>
+      {units.length > 0 && <UnitTable rows={units} />}
     </div>
   );
 }

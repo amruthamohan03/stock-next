@@ -41,7 +41,20 @@ is plain state with no router: the tabs plus a stack of detail screens
 - `GET /api/stock/options` — the dropdown data (items, groups, departments,
   registers, locations), the same loader the web form uses.
 - `POST /api/stock` — a new entry. The server validates and recomputes the
-  ledger, so the app only collects fields and shows what comes back.
+  ledger, so the app only collects fields and shows what comes back. A receipt
+  can carry `serials: [{ serial_no, location_id? }]`, one per unit — filled on
+  the phone as a continuous run (prefix + starting number) or typed one per
+  line; a unit with no location stays at its stock book's location.
+- `GET /api/stock/:id` + `PUT /api/stock` — editing an entry from the ledger
+  (tap a card). The GET returns every field the web form edits plus its units
+  (`src/app/(dashboard)/stock/entry.ts`, shared with the web edit page); the
+  phone changes what it shows and sends the rest back unchanged, since PUT
+  rewrites the whole entry. Each unit has its own serial and location row.
+- `GET /api/stock/serials?search=&page=&pageSize=` and
+  `PATCH /api/stock/serials { id, serial_no, location_id }` — the Serial
+  numbers screen: every unit, and changing one unit's serial or location.
+  Serials are unique per item (409 when one is already used). Serials need the
+  office server; entries sent through the Google Sheet relay carry none.
 - `GET /api/mobile/reports/{overview,balances,ledger,live,groups,indents,daybook}`
   — the stock reports, with `from`/`to` dates where a period applies and
   `id` for one stock book's ledger. The queries are `src/lib/stock-reports.ts`,

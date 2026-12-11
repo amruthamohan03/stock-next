@@ -11,6 +11,8 @@ import { apiRequest } from "@/lib/api-client";
 import { CheckToggle } from "@/components/ui/check-toggle";
 import { FormSection } from "@/components/ui/form-section";
 import { formatDate } from "@/lib/utils";
+import { MAX_SERIALS } from "@/lib/serial-range";
+import SerialFields, { unitRows, type UnitDraft } from "./serial-fields";
 
 /** An item in the picker: an existing ledger row, or one still to be created. */
 export type StockBookOption = {
@@ -58,6 +60,8 @@ export type StockInitial = {
   make: string;
   model: string;
   serial_no: string;
+  /** The entry's serial-numbered units, in order. */
+  serials: UnitDraft[];
   description: string;
   remarks: string;
 };
@@ -132,7 +136,8 @@ export default function StockForm({
   const [itemStatus, setItemStatus] = useState(initial?.item_status ?? "WORKING");
   const [make, setMake] = useState(initial?.make ?? "");
   const [model, setModel] = useState(initial?.model ?? "");
-  const [serialNo, setSerialNo] = useState(initial?.serial_no ?? "");
+  const [trackSerials, setTrackSerials] = useState((initial?.serials.length ?? 0) > 0);
+  const [units, setUnits] = useState<UnitDraft[]>(initial?.serials ?? []);
   const [description, setDescription] = useState(initial?.description ?? "");
   const [remarks, setRemarks] = useState(initial?.remarks ?? "");
 
@@ -212,7 +217,8 @@ export default function StockForm({
     setItemStatus("WORKING");
     setMake("");
     setModel("");
-    setSerialNo("");
+    setTrackSerials(false);
+    setUnits([]);
     setDescription("");
     setRemarks("");
     setMsg(null);
@@ -228,6 +234,12 @@ export default function StockForm({
     if (!qty || Number(qty) === 0) return setMsg({ ok: false, text: "Enter a non-zero quantity." });
     if (type !== "ADJUSTMENT" && Number(qty) < 0)
       return setMsg({ ok: false, text: "Quantity must be positive for receipts and issues." });
+    if (serialsOn) {
+      if (unitCount > MAX_SERIALS)
+        return setMsg({ ok: false, text: `Serial numbers can be recorded for at most ${MAX_SERIALS} units per entry.` });
+      const missing = unitRows(units, unitCount).findIndex((u) => !u.serial_no.trim());
+      if (missing >= 0) return setMsg({ ok: false, text: `Enter the serial number of unit ${missing + 1}.` });
+    }
 
     setSaving(true);
     const result = await apiRequest("/api/stock", {
@@ -253,7 +265,12 @@ export default function StockForm({
         item_status: itemStatus,
         make,
         model,
-        serial_no: serialNo,
+        // A summary is written from the units; an untracked legacy value is kept.
+        serial_no: serialsOn ? "" : legacySerial,
+        // The complete list every time, so an edit can also remove units.
+        serials: serialsOn
+          ? unitRows(units, unitCount).map((u) => ({ id: u.id, serial_no: u.serial_no, location_id: u.location_id }))
+          : [],
         description,
         remarks,
       },
@@ -272,6 +289,13 @@ export default function StockForm({
       setMsg({ ok: false, text: result.message });
     }
   };
+
+  // Units only exist on stock coming in: a receipt, or an adjustment upwards.
+  const incoming = Number(qty) > 0 && (type === "RECEIPT" || type === "ADJUSTMENT");
+  const unitCount = incoming && Number.isInteger(Number(qty)) ? Number(qty) : 0;
+  const serialsOn = trackSerials && incoming;
+  // An older entry's one free-text serial, from before units were tracked.
+  const legacySerial = initial?.serials.length ? "" : (initial?.serial_no ?? "");
 
   const qtyLabel =
     type === "ISSUE" ? "Quantity issued" : type === "ADJUSTMENT" ? "Adjustment (+/−)" : "Quantity received";
@@ -486,11 +510,25 @@ export default function StockForm({
             <Label>Model</Label>
             <Input value={model} onChange={(e) => setModel(e.target.value)} />
           </div>
-          <div>
-            <Label>Serial No</Label>
-            <Input value={serialNo} onChange={(e) => setSerialNo(e.target.value)} />
-          </div>
         </FormSection>
+
+        {incoming && (
+          <FormSection title="Serial Numbers" hint="one per unit, with where each unit is kept" className="space-y-4">
+            <CheckToggle
+              checked={trackSerials}
+              onChange={setTrackSerials}
+              label="Record serial numbers"
+              hint={
+                legacySerial
+                  ? `This entry has an untracked serial (${legacySerial}). Turn this on to record one per unit instead.`
+                  : "Number each unit — continuously (LAB-PC-001, 002, …) or one by one — and set each unit's location."
+              }
+            />
+            {trackSerials && (
+              <SerialFields count={unitCount} units={units} onChange={setUnits} locationOpts={locationOpts} />
+            )}
+          </FormSection>
+        )}
 
         <FormSection title="Notes" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>

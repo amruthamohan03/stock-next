@@ -1114,6 +1114,12 @@ export const stockEntryLogT = pgTable("stock_entry_log_t", {
   display: varchar({ length: 1 }).notNull().default("Y"),
 });
 
+/**
+ * One row per physical unit received with a serial number
+ * (src/lib/stock-serials.ts). `issued_to_location_id` is where that unit is
+ * now — it starts at its stock book's location and is moved unit by unit
+ * (web entry form, or the phone's Serial numbers screen).
+ */
 export const stockSerialTrackingT = pgTable("stock_serial_tracking_t", {
   id: pk(),
   stock_transaction_id: integer().notNull(),
@@ -1124,8 +1130,10 @@ export const stockSerialTrackingT = pgTable("stock_serial_tracking_t", {
   issued_date: date(),
   issue_remarks: text(),
   created_by: integer(),
+  updated_by: integer(),
   created_at: createdAt(),
   updated_at: updatedAt(),
+  display: varchar({ length: 1 }).notNull().default("Y"),
 });
 
 export const stockTransferDetailT = pgTable("stock_transfer_detail_t", {

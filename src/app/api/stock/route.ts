@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { getSession } from "@/lib/session";
 import { recompute } from "@/lib/stock-ledger";
 import { insertStockEntry, ledgerRowFor, parseStockEntry, type StockEntryBody } from "@/lib/stock-entry";
+import { SerialClashError, dropSerials, saveSerials } from "@/lib/stock-serials";
 import { getStockRows } from "@/app/(dashboard)/stock/list";
 import { stockTransactionT } from "@/db/schema";
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     const id = await db.transaction((tx) => insertStockEntry(tx, parsed, session.id));
     return NextResponse.json({ success: true, message: "Stock transaction saved", id });
   } catch (e) {
-    return NextResponse.json({ success: false, message: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ success: false, message: (e as Error).message }, { status: e instanceof SerialClashError ? 409 : 500 });
   }
 }
 
@@ -57,13 +58,16 @@ export async function PUT(req: NextRequest) {
         })
         .where(eq(stockTransactionT.id, id));
 
+      // An array is the entry's full list of units; undefined leaves them alone.
+      if (parsed.serials) await saveSerials(tx, id, bookId, parsed.serials, session.id);
+
       // Recompute the destination book and, if it moved, the source book too.
       await recompute(tx, bookId);
       if (existing.stock_book_id !== bookId) await recompute(tx, existing.stock_book_id);
     });
     return NextResponse.json({ success: true, message: "Stock transaction updated", id });
   } catch (e) {
-    return NextResponse.json({ success: false, message: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ success: false, message: (e as Error).message }, { status: e instanceof SerialClashError ? 409 : 500 });
   }
 }
 
@@ -85,11 +89,12 @@ export async function DELETE(req: NextRequest) {
       if (!existing) throw new Error("Transaction not found");
 
       await tx.update(stockTransactionT).set({ display: "N", updated_by: session.id, updated_at: new Date() }).where(eq(stockTransactionT.id, id));
+      await dropSerials(tx, id, session.id);
       await recompute(tx, existing.stock_book_id);
     });
     return NextResponse.json({ success: true, message: "Stock transaction deleted" });
   } catch (e) {
-    return NextResponse.json({ success: false, message: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ success: false, message: (e as Error).message }, { status: e instanceof SerialClashError ? 409 : 500 });
   }
 }
 

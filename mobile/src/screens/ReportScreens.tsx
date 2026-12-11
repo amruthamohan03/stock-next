@@ -52,7 +52,16 @@ const contains = (q: string, ...fields: (string | null | undefined)[]) =>
 /* ------------------------------------------------------- transaction card */
 
 /** One stock movement: item, date, location, signed quantity, running balance, tags. */
-export function TxnCard({ row, showItem = true }: { row: StockRow; showItem?: boolean }) {
+export function TxnCard({
+  row,
+  showItem = true,
+  onPress,
+}: {
+  row: StockRow;
+  showItem?: boolean;
+  /** Opens the entry (to edit it). */
+  onPress?: () => void;
+}) {
   const type = txnType(row.transaction_type);
   const out = !!row.issue_qty;
   const qty = row.receipt_qty || row.issue_qty || 0;
@@ -63,6 +72,7 @@ export function TxnCard({ row, showItem = true }: { row: StockRow; showItem?: bo
       lead={<IconTile grad={out ? "amber" : "green"} icon={type.icon} size={40} />}
       title={showItem ? row.item_name ?? "Item" : type.label}
       subtitle={`${niceDate(row.transaction_date)}${row.location ? ` · ${row.location}` : ""}`}
+      onPress={onPress}
       trailing={
         <View style={{ alignItems: "flex-end" }}>
           <Text style={{ color: out ? t.warning : t.success, fontWeight: "800", fontSize: 17 }}>
@@ -212,7 +222,7 @@ export function ItemLedgerScreen({ id, nav }: { id: number; nav: Nav }) {
         </View>
       }
       ListEmptyComponent={data ? <EmptyState icon="swap-horizontal" title="No movements yet" text="Nothing has been received or issued here." /> : undefined}
-      renderItem={({ item }) => <TxnCard row={item} showItem={false} />}
+      renderItem={({ item }) => <TxnCard row={item} showItem={false} onPress={() => nav.push({ name: "edit", id: item.id })} />}
     />
   );
 }

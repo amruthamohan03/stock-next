@@ -30,6 +30,7 @@ export default function MoreScreen({
     { show: access.fdp, icon: "ribbon", grad: "teal", label: "Faculty Development", hint: "Programmes and certificates", go: () => nav.push({ name: "fdps" }) },
     { show: access.studyMaterial, icon: "library", grad: "violet", label: "Study Materials", hint: "Notes, manuals, question papers", go: () => nav.setTab("study") },
     { show: access.stock, icon: "add-circle", grad: "cyan", label: "New stock entry", hint: "Receipt, issue or adjustment", go: () => nav.push({ name: "entry" }) },
+    { show: access.stock, icon: "barcode", grad: "teal", label: "Serial numbers", hint: "Each unit and its location", go: () => nav.push({ name: "serials" }) },
     { show: access.reports, icon: "pulse", grad: "green", label: "Live stock register", hint: "Every item across all locations", go: () => nav.push({ name: "live" }) },
     { show: access.reports, icon: "pie-chart", grad: "violet", label: "Group summary", hint: "Indented, received, issued, balance", go: () => nav.push({ name: "groups" }) },
     { show: access.indent, icon: "clipboard", grad: "amber", label: "Indents", hint: "Requests and their stage", go: () => nav.push({ name: "indents" }) },
@@ -101,7 +102,7 @@ export default function MoreScreen({
         <Ionicons name="log-out-outline" size={18} color={t.danger} />
         <Text style={{ color: t.danger, fontWeight: "800", marginLeft: 8 }}>Sign out</Text>
       </Pressable>
-      <Text style={{ color: t.faint, textAlign: "center", marginTop: 16, fontSize: 11 }}>GPCN Stock · version 1.3.0</Text>
+      <Text style={{ color: t.faint, textAlign: "center", marginTop: 16, fontSize: 11 }}>GPCN Stock · version 1.5.0</Text>
     </ScrollView>
   );
 }

@@ -23,6 +23,7 @@ const PAGE_SIZE = 20;
 export default function StockListScreen({
   onBack,
   onAdd,
+  onOpen,
   onSignOut,
   onSync,
   waiting = 0,
@@ -31,6 +32,8 @@ export default function StockListScreen({
   /** Set when opened from the Stock dashboard rather than as a tab. */
   onBack?: () => void;
   onAdd: () => void;
+  /** Opens an entry to edit it. */
+  onOpen?: (id: number) => void;
   onSignOut: () => void;
   /** Only offered when the Google Sheet relay is set up. */
   onSync?: () => void;
@@ -134,7 +137,7 @@ export default function StockListScreen({
           ListFooterComponent={
             hasMore ? <ActivityIndicator color={t.faint} style={{ marginVertical: 16 }} /> : undefined
           }
-          renderItem={({ item }) => <TxnCard row={item} />}
+          renderItem={({ item }) => <TxnCard row={item} onPress={onOpen ? () => onOpen(item.id) : undefined} />}
         />
       )}
 

@@ -444,27 +444,18 @@ body {
   color: var(--accent-fg);
 }
 
-/* Paper size for every printed report. A wide table opts into landscape with
-   `.print-landscape`; named pages need Chrome 85+ / Firefox 110+, and a browser
-   without them just stays portrait, where the fit-to-page rules below still
-   keep the last column on the sheet. */
+/* Paper for every printed report. Orientation is one choice for the whole
+   printout: PrintButton's Portrait / Landscape switch renders a later unnamed
+   `@page { size }` rule that overrides this on every sheet. Don't bring back a
+   named page (`page: wide`) for landscape — .printable is position:absolute,
+   so only the first sheet picked the name up and the rest printed portrait. */
 @page {
-  size: A4;
+  size: A4 portrait;
   margin: 12mm 10mm;
-}
-@page wide {
-  size: A4 landscape;
-  margin: 10mm;
 }
 
 /* Print: show only the report area, hide app chrome and interactive controls */
 @media print {
-  /* `page` only takes effect on a box in the page flow, and .printable is
-     pinned with position:absolute below — so the named page is hung on the root
-     element instead, keyed off the report asking for it. */
-  html:has(.print-landscape) {
-    page: wide;
-  }
   body * {
     visibility: hidden;
   }

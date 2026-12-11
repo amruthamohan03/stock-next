@@ -2,13 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import {
   createStockEntry,
+  fetchStockEntry,
   fetchStockOptions,
+  updateStockEntry,
   type Mode,
   type StockOptions,
   type NewStockEntry,
+  type StoredStockEntry,
 } from "./api";
 import { flushOutbox, loadSnapshot, newUuid, optionsFromSnapshot, queueEntry } from "./relay";
+import { MAX_SERIALS, expandRange } from "./serials";
 import { Banner, Button, Card, Field, PickerField, SegmentField, Screen, s, t } from "./ui";
+
+/** One unit's row: its serial, and where it is kept ("" = the stock book's location). */
+type Unit = { id?: number; serial_no: string; location_id: string };
+const blankUnit = (): Unit => ({ serial_no: "", location_id: "" });
 
 const TYPES = [
   { value: "RECEIPT", label: "Receipt" },
@@ -20,6 +28,12 @@ const STATUSES = [
   { value: "WORKING", label: "Working" },
   { value: "NOT_WORKING", label: "Not working" },
   { value: "CONDEMNED", label: "Condemned" },
+];
+
+const SERIAL_MODES = [
+  { value: "none", label: "None" },
+  { value: "continuous", label: "Continuous" },
+  { value: "individual", label: "Individual" },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -37,13 +51,18 @@ const today = () => new Date().toISOString().slice(0, 10);
  */
 export default function StockEntryScreen({
   mode,
+  editId,
   onDone,
   onCancel,
 }: {
   mode: Mode;
+  /** Edit this stored entry instead of making a new one (office server only). */
+  editId?: number;
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
+  /** The stored entry being edited — fields this screen doesn't show go back as they were. */
+  const [base, setBase] = useState<StoredStockEntry | null>(null);
   const [options, setOptions] = useState<StockOptions | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -61,23 +80,48 @@ export default function StockEntryScreen({
   const [issuedTo, setIssuedTo] = useState("");
   const [status, setStatus] = useState("WORKING");
   const [remarks, setRemarks] = useState("");
+  const [description, setDescription] = useState("");
+  const [serialMode, setSerialMode] = useState("none");
+  const [prefix, setPrefix] = useState("");
+  const [start, setStart] = useState("1");
+  const [rangeError, setRangeError] = useState("");
+  const [units, setUnits] = useState<Unit[]>([]);
 
   useEffect(() => {
     (async () => {
       if (mode === "relay") {
+        if (editId) return setLoadError("Entries can only be edited on the office Wi-Fi.");
         const { snapshot, message } = await loadSnapshot();
         if (!snapshot) return setLoadError(message || "The item lists haven't been synced to the Sheet yet.");
         setOptions(optionsFromSnapshot(snapshot));
         return;
       }
-      const result = await fetchStockOptions();
-      if (!result.success || !result.data) {
-        setLoadError(result.message);
-        return;
+      const [result, stored] = await Promise.all([
+        fetchStockOptions(),
+        editId ? fetchStockEntry(editId) : Promise.resolve(null),
+      ]);
+      if (!result.success || !result.data) return setLoadError(result.message);
+      if (stored) {
+        const e = stored.data?.entry;
+        if (!stored.success || !e) return setLoadError(stored.message || "That entry could not be loaded.");
+        setBase(e);
+        setItem(e.stock_book_id);
+        setDepartment(e.department_id);
+        setType(e.transaction_type);
+        setDate(e.transaction_date);
+        setQty(e.qty);
+        setRegister(e.stock_book_master_id);
+        setPageNo(e.stock_book_page_no);
+        setIssuedTo(e.issued_to_location_id);
+        setStatus(e.item_status || "WORKING");
+        setRemarks(e.remarks);
+        setDescription(e.description);
+        setUnits(e.serials);
+        if (e.serials.length) setSerialMode("individual");
       }
       setOptions(result.data);
     })();
-  }, [mode]);
+  }, [mode, editId]);
 
   // Choosing a group narrows the item list, exactly as the web form does.
   const itemChoices = useMemo(() => {
@@ -89,12 +133,35 @@ export default function StockEntryScreen({
   /** An "item:" key has no ledger row yet, so it needs a location to open one. */
   const needsLocation = item.startsWith("item:");
 
+  // Serial numbers belong to units coming in, and only the office server stores
+  // them (the Google Sheet relay carries no per-unit rows).
+  const qtyNum = Number(qty.trim());
+  const unitCount =
+    (type === "RECEIPT" || type === "ADJUSTMENT") && Number.isInteger(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+  const canSerial = mode === "server" && unitCount > 0;
+  const serialsOn = canSerial && serialMode !== "none";
+  /** One row per unit: the stored/typed ones, padded with blanks up to the quantity. */
+  const rows = Array.from({ length: Math.min(unitCount, MAX_SERIALS) }, (_, i) => units[i] ?? blankUnit());
+  const setRow = (i: number, patch: Partial<Unit>) =>
+    setUnits(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const fillRange = () => {
+    const serials = expandRange(prefix, start, rows.length);
+    if (!serials) return setRangeError("The starting number must be digits only, e.g. 001.");
+    setRangeError("");
+    setUnits(rows.map((r, i) => ({ ...r, serial_no: serials[i] })));
+  };
+
   const save = async () => {
     setError("");
     if (!item) return setError("Choose an item.");
     if (needsLocation && !location) return setError("Choose where this item is kept.");
     if (!department) return setError("Choose a department.");
     if (!qty.trim()) return setError("Enter a quantity.");
+    if (serialsOn) {
+      if (unitCount > MAX_SERIALS) return setError(`Serial numbers can be recorded for at most ${MAX_SERIALS} units.`);
+      const missing = rows.findIndex((r) => !r.serial_no.trim());
+      if (missing >= 0) return setError(`Enter the serial number of unit ${missing + 1}.`);
+    }
 
     const entry: NewStockEntry = {
       stock_book_id: item,
@@ -109,13 +176,32 @@ export default function StockEntryScreen({
     if (register) entry.stock_book_master_id = register;
     if (pageNo.trim()) entry.stock_book_page_no = pageNo.trim();
     if (type === "ISSUE" && issuedTo) entry.issued_to_location_id = issuedTo;
+    if (description.trim()) entry.description = description.trim();
+    if (serialsOn)
+      entry.serials = rows.map((r) => ({ id: r.id, serial_no: r.serial_no.trim(), location_id: r.location_id || undefined }));
 
     setSaving(true);
     if (mode === "relay") {
       onDone(await sendViaSheet(entry));
       return;
     }
-    const result = await createStockEntry(entry);
+    const result = base
+      ? await updateStockEntry({
+          // Everything the phone doesn't show (indent, voucher, make, model…)
+          // goes back unchanged; PUT rewrites the whole entry.
+          ...base,
+          ...entry,
+          id: base.id,
+          stock_book_master_id: register,
+          stock_book_page_no: pageNo.trim(),
+          issued_to_location_id: type === "ISSUE" ? issuedTo : "",
+          description: description.trim(),
+          // The full list each time, so turning serials off removes the units.
+          serials: entry.serials ?? [],
+          // The one-line summary is rebuilt from the units when there are any.
+          serial_no: entry.serials ? "" : base.serials.length ? "" : base.serial_no,
+        })
+      : await createStockEntry(entry);
     setSaving(false);
 
     if (!result.success) {
@@ -188,7 +274,7 @@ export default function StockEntryScreen({
               <Text style={{ color: t.muted, fontSize: 16 }}>‹ Back</Text>
             </Pressable>
             <Text style={{ color: t.fg, fontSize: 20, fontWeight: "800", marginLeft: 12 }}>
-              New stock entry
+              {editId ? "Edit stock entry" : "New stock entry"}
             </Text>
           </View>
 
@@ -264,6 +350,65 @@ export default function StockEntryScreen({
             />
           </Card>
 
+          {unitCount > 0 && mode === "relay" ? (
+            <Text style={[s.hint, { marginBottom: 14 }]}>
+              Serial numbers can only be recorded on the office Wi-Fi — add them later by editing this entry on the website.
+            </Text>
+          ) : null}
+          {canSerial ? (
+            <Card style={{ marginBottom: 14 }}>
+              <SegmentField
+                label="Serial numbers"
+                value={serialMode}
+                choices={SERIAL_MODES}
+                onChange={setSerialMode}
+              />
+              {serialMode === "continuous" ? (
+                <>
+                  <Field label="Prefix" value={prefix} onChangeText={setPrefix} placeholder="e.g. LAB-PC-" autoCapitalize="characters" />
+                  <Field label="Starting no" value={start} onChangeText={setStart} placeholder="e.g. 001" keyboardType="number-pad" />
+                  <Banner tone="error" text={rangeError} />
+                  <Button title={`Fill ${rows.length} serial number${rows.length === 1 ? "" : "s"}`} variant="soft" onPress={fillRange} />
+                </>
+              ) : null}
+              {serialsOn ? (
+                <>
+                  <PickerField
+                    label="Put every unit at"
+                    value=""
+                    choices={[{ value: "", label: "Same as stock book" }, ...opts(options.locations)]}
+                    onChange={(v) => setUnits(rows.map((r) => ({ ...r, location_id: v })))}
+                    placeholder="Choose to set all units at once"
+                  />
+                  <Text style={[s.hint, { marginBottom: 8 }]}>
+                    {rows.filter((r) => r.serial_no.trim()).length} of {rows.length} entered · each unit can have its own location
+                  </Text>
+                  {rows.map((r, i) => (
+                    <View
+                      key={i}
+                      style={{ borderTopWidth: 1, borderColor: t.line, paddingTop: 10, marginTop: 4 }}
+                    >
+                      <Field
+                        label={`Unit ${i + 1} · serial no`}
+                        value={r.serial_no}
+                        onChangeText={(v) => setRow(i, { serial_no: v })}
+                        autoCapitalize="characters"
+                        placeholder="Serial number"
+                      />
+                      <PickerField
+                        label={`Unit ${i + 1} · location`}
+                        value={r.location_id}
+                        choices={[{ value: "", label: "Same as stock book" }, ...opts(options.locations)]}
+                        onChange={(v) => setRow(i, { location_id: v })}
+                        placeholder="Same as stock book"
+                      />
+                    </View>
+                  ))}
+                </>
+              ) : null}
+            </Card>
+          ) : null}
+
           <Card style={{ marginBottom: 14 }}>
             <PickerField
               label="Stock register (optional)"
@@ -280,6 +425,13 @@ export default function StockEntryScreen({
               placeholder="—"
             />
             <Field
+              label="Description (optional)"
+              value={description}
+              onChangeText={setDescription}
+              multiline
+              placeholder="Make, model, specification…"
+            />
+            <Field
               label="Remarks (optional)"
               value={remarks}
               onChangeText={setRemarks}
@@ -288,7 +440,7 @@ export default function StockEntryScreen({
             />
           </Card>
 
-          <Button title="Save entry" onPress={save} loading={saving} />
+          <Button title={editId ? "Save changes" : "Save entry"} onPress={save} loading={saving} />
           <Button title="Cancel" variant="soft" onPress={onCancel} />
           <Text style={[s.hint, { textAlign: "center", marginTop: 12 }]}>
             {mode === "relay"

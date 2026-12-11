@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { recompute, type Tx } from "@/lib/stock-ledger";
 import { stockTransactionT, stockBookT, issuedToMasterT } from "@/db/schema";
+import { parseSerials, saveSerials, serialSummary } from "@/lib/stock-serials";
 
 /**
  * Validating and saving a single-book stock entry.
@@ -35,6 +36,8 @@ export type StockEntryBody = {
   make?: string;
   model?: string;
   serial_no?: string;
+  /** One per unit received; see parseSerials for undefined vs []. */
+  serials?: unknown;
   description?: string;
   remarks?: string;
 };
@@ -138,10 +141,14 @@ export function parseStockEntry(body: StockEntryBody) {
   if (type !== "ADJUSTMENT" && qty < 0) return { error: "Quantity must be positive" };
 
   const { receipt, issue } = splitQty(type, qty);
+  const parsedSerials = parseSerials(body.serials, receipt);
+  if ("error" in parsedSerials) return { error: parsedSerials.error };
+  const { serials } = parsedSerials;
   return {
     bookId,
     newItemId,
     newLocationId,
+    serials,
     values: {
       stock_book_master_id: Number.isInteger(registerId) && registerId > 0 ? registerId : null,
       stock_book_page_no: Number.isInteger(pageNo) && pageNo > 0 ? pageNo : null,
@@ -164,7 +171,7 @@ export function parseStockEntry(body: StockEntryBody) {
       item_status: str(body.item_status) ?? "WORKING",
       make: str(body.make),
       model: str(body.model),
-      serial_no: str(body.serial_no),
+      serial_no: serials?.length ? serialSummary(serials) : str(body.serial_no),
       description: str(body.description),
       remarks: str(body.remarks),
     },
@@ -187,6 +194,7 @@ export async function insertStockEntry(tx: Tx, parsed: ParsedStockEntry, userId:
       display: "Y",
     })
     .returning({ id: stockTransactionT.id });
+  if (parsed.serials?.length) await saveSerials(tx, row.id, bookId, parsed.serials, userId);
   await recompute(tx, bookId);
   return row.id;
 }

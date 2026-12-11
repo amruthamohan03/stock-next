@@ -140,7 +140,7 @@ export default async function DaybookViewPage({
           <Link href={`/daybook/${master.id}/edit`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
             <Pencil className="h-4 w-4" /> Edit
           </Link>
-          <PrintButton />
+          <PrintButton orientation="portrait" />
         </div>
       </div>
 

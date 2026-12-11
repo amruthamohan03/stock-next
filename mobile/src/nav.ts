@@ -19,7 +19,9 @@ export type Route =
   | { name: "live" }
   | { name: "groups" }
   | { name: "indents" }
-  | { name: "daybook" };
+  | { name: "daybook" }
+  | { name: "serials" }
+  | { name: "edit"; id: number };
 
 export type Nav = {
   push: (route: Route) => void;

@@ -39,8 +39,8 @@ const SORTS = {
   stock_book: { label: "Stock book", col: sql`stock_book_name` },
 } as const;
 
-/** #, Item, Qty, Indent (book / no / date), Stock Book (name / book no / page), Location. */
-const COL_WIDTHS = ["4%", "26%", "6%", "23%", "27%", "14%"];
+/** #, Item, Description, Qty, Indent (book / no / date), Stock Book (name / book no / page), Location. */
+const COL_WIDTHS = ["4%", "17%", "24%", "5%", "18%", "20%", "12%"];
 
 const MAPPING = [
   { value: "all", label: "All lines" },
@@ -54,6 +54,7 @@ const inList = (col: ReturnType<typeof sql>, values: (string | number)[]) =>
 type Row = {
   group_name: string;
   item_name: string;
+  description: string | null;
   qty: number;
   indent_no: string;
   indent_date: string | null;
@@ -119,6 +120,7 @@ export default async function IndentStockPage({
       SELECT
         COALESCE(gm.group_name, 'Ungrouped') AS group_name,
         COALESCE(im.item_name, 'Item ' || ii.item_id) AS item_name,
+        NULLIF(btrim(ii.item_description), '') AS description,
         COALESCE(ii.qty_intended, 0) AS qty,
         idm.indent_no,
         idm.indent_date,
@@ -165,6 +167,7 @@ export default async function IndentStockPage({
   const rows: Row[] = result.map((r) => ({
     group_name: (r.group_name as string) ?? "Ungrouped",
     item_name: (r.item_name as string) ?? "—",
+    description: (r.description as string) ?? null,
     qty: Number(r.qty ?? 0),
     indent_no: (r.indent_no as string) ?? "—",
     indent_date: r.indent_date ? String(r.indent_date) : null,
@@ -199,7 +202,7 @@ export default async function IndentStockPage({
         key={`sub-${cells.length}`}
         className="border-b border-line bg-sky-500/10 font-semibold text-sky-700 print-avoid-break"
       >
-        <td colSpan={2} className="px-3 py-1.5 text-right">
+        <td colSpan={3} className="px-3 py-1.5 text-right">
           Subtotal · {name}
         </td>
         <td className="px-3 py-1.5 text-center tabular-nums">{sub.qty}</td>
@@ -230,6 +233,7 @@ export default async function IndentStockPage({
       <tr key={`r-${i}`} className="border-b border-line/60 align-top">
         <td className="px-3 py-2 text-center tabular-nums text-faint">{i + 1}</td>
         <td className="px-3 py-2 font-medium text-fg">{r.item_name}</td>
+        <td className="whitespace-pre-line break-words px-3 py-2 text-muted">{r.description ?? "—"}</td>
         <td className="px-3 py-2 text-center tabular-nums">{r.qty}</td>
         <td className="px-3 py-2">
           <span className="block text-fg">{r.indent_book ?? "—"}</span>
@@ -277,11 +281,11 @@ export default async function IndentStockPage({
         </div>
       </div>
 
-      <FilterBar fields={fields} />
+      {/* Seven wide columns read better on a landscape sheet, so print starts there. */}
+      <FilterBar fields={fields} orientation="landscape" />
 
       <Card className="p-5">
-        {/* Six wide columns still read better on a landscape sheet. */}
-        <div className="printable print-landscape">
+        <div className="printable">
           <ReportHeader
             title="Indent to Stock Mapping"
             institution={institution}
@@ -297,7 +301,7 @@ export default async function IndentStockPage({
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full table-fixed text-sm" style={{ minWidth: "62rem" }}>
+            <table className="w-full table-fixed text-sm" style={{ minWidth: "74rem" }}>
               {/* Fixed widths so the columns line up down the whole report and,
                   on paper, the table fits the sheet instead of running off it. */}
               <colgroup>
@@ -309,6 +313,7 @@ export default async function IndentStockPage({
                 <tr className="border-b-2 border-line bg-elevated text-left text-[11px] uppercase tracking-wider text-muted">
                   <th className="px-3 py-2 text-center font-semibold">#</th>
                   <th className="px-3 py-2 font-semibold">Item Name</th>
+                  <th className="px-3 py-2 font-semibold">Description</th>
                   <th className="px-3 py-2 text-center font-semibold">Qty</th>
                   <th className="px-3 py-2 font-semibold">Indent Book / No / Date</th>
                   <th className="px-3 py-2 font-semibold">Stock Book / Book No / Page</th>
@@ -329,7 +334,7 @@ export default async function IndentStockPage({
               {rows.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-line bg-elevated font-bold text-fg">
-                    <td colSpan={2} className="px-3 py-2 text-right">
+                    <td colSpan={3} className="px-3 py-2 text-right">
                       GRAND TOTAL
                     </td>
                     <td className="px-3 py-2 text-center tabular-nums">{totals.qty}</td>

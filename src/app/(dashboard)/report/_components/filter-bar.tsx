@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import PrintButton from "./print-button";
+import PrintButton, { type PrintOrientation } from "./print-button";
 import { csvParts } from "@/lib/csv-values";
 
 export type FilterOption = { value: string; label: string; parent?: string };
@@ -32,10 +32,13 @@ export type FilterField = {
 export default function FilterBar({
   fields,
   keep = [],
+  orientation = "portrait",
 }: {
   fields: FilterField[];
   /** Extra query-param keys to preserve when applying (e.g. "tab"). */
   keep?: string[];
+  /** Paper orientation the print switch starts on; the user can change it. */
+  orientation?: PrintOrientation;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -141,7 +144,7 @@ export default function FilterBar({
         })}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <PrintButton />
+        <PrintButton orientation={orientation} />
         <Button size="sm" onClick={apply}>
           <Search className="h-4 w-4" /> Search
         </Button>

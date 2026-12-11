@@ -43,6 +43,7 @@ export default function StockScreen({ access, nav }: { access: Access; nav: Nav 
   const reports: { show: boolean; icon: IconName; grad: GradName; label: string; route: Route }[] = [
     { show: true, icon: "list", grad: "cyan", label: "Ledger", route: { name: "ledger" } },
     { show: true, icon: "file-tray-stacked", grad: "blue", label: "Balances", route: { name: "balances" } },
+    { show: true, icon: "barcode", grad: "teal", label: "Serial nos", route: { name: "serials" } },
     { show: access.reports, icon: "pulse", grad: "green", label: "Live stock", route: { name: "live" } },
     { show: access.reports, icon: "pie-chart", grad: "violet", label: "Group summary", route: { name: "groups" } },
     { show: access.indent, icon: "clipboard", grad: "amber", label: "Indents", route: { name: "indents" } },

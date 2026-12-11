@@ -22,6 +22,7 @@ import {
   ItemLedgerScreen,
   LiveStockScreen,
 } from "./src/screens/ReportScreens";
+import SerialsScreen from "./src/screens/SerialsScreen";
 import { MaterialDetailScreen, MaterialsScreen } from "./src/screens/MaterialsScreen";
 import { CommitteeDetailScreen, CommitteesScreen } from "./src/screens/CommitteesScreen";
 import { FdpDetailScreen, FdpScreen } from "./src/screens/FdpScreen";
@@ -204,6 +205,21 @@ function Shell({
             }}
           />
         );
+      case "edit":
+        return (
+          <StockEntryScreen
+            key={route.id}
+            mode={mode}
+            editId={route.id}
+            onCancel={nav.pop}
+            onDone={(message) => {
+              setFlash(message);
+              setStockKey((k) => k + 1);
+              home.reload();
+              nav.pop();
+            }}
+          />
+        );
       case "sync":
         return <SyncScreen onBack={nav.pop} onChanged={countWaiting} />;
       case "material":
@@ -228,6 +244,7 @@ function Shell({
             waiting={waiting}
             onBack={nav.pop}
             onAdd={() => nav.push({ name: "entry" })}
+            onOpen={(id) => nav.push({ name: "edit", id })}
             onSync={getRelay() ? () => nav.push({ name: "sync" }) : undefined}
             onSignOut={onSignOut}
           />
@@ -242,6 +259,8 @@ function Shell({
         return <GroupSummaryScreen nav={nav} />;
       case "indents":
         return <IndentsScreen nav={nav} />;
+      case "serials":
+        return <SerialsScreen nav={nav} />;
       case "daybook":
         return <DaybookScreen nav={nav} />;
     }
